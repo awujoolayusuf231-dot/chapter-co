@@ -1,0 +1,1 @@
+import type {Metadata} from 'next';import {CheckoutPortal} from '@/components/portal';export const metadata:Metadata={title:'Secure checkout'};export default function Checkout(){return <CheckoutPortal/>}

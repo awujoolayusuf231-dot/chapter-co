@@ -1,0 +1,19 @@
+project_id = "kbzsucjbzahmzjuhusgy"
+
+[functions.initialize-payment]
+verify_jwt = false
+
+[functions.paystack-webhook]
+verify_jwt = false
+
+[functions.claim-purchases]
+verify_jwt = false
+
+[functions.create-download-link]
+verify_jwt = false
+
+[functions.seller-portal]
+verify_jwt = false
+
+[functions.manage-payment-settings]
+verify_jwt = false

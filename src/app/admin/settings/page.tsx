@@ -1,0 +1,1 @@
+import type {Metadata} from 'next';import {PaymentSettings} from '@/components/portal';export const metadata:Metadata={title:'Payment settings'};export default function Settings(){return <PaymentSettings/>}
