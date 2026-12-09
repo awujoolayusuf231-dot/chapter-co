@@ -25,7 +25,36 @@ export function SiteHeader() {
   const [profile, setProfile] = useState<HeaderProfile>({ display_name: null, avatar_path: null });
   const [accountError, setAccountError] = useState('');
   const currentUser = useRef<User | null>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const accountRef = useRef<HTMLDivElement>(null);
+  const menuToggleRef = useRef<HTMLButtonElement>(null);
   const closeMenu = () => setMenuOpen(false);
+
+  useEffect(() => {
+    const closeNavigation = () => {
+      setMenuOpen(false);
+      setAccountOpen(false);
+    };
+    const onOutsidePointer = (event: PointerEvent) => {
+      if (!(event.target instanceof Node)) return;
+      if (!navRef.current?.contains(event.target) && !menuToggleRef.current?.contains(event.target)) {
+        setMenuOpen(false);
+      }
+      if (!accountRef.current?.contains(event.target)) setAccountOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeNavigation();
+    };
+
+    document.addEventListener('pointerdown', onOutsidePointer);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('chapter-co-close-header-dropdowns', closeNavigation);
+    return () => {
+      document.removeEventListener('pointerdown', onOutsidePointer);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('chapter-co-close-header-dropdowns', closeNavigation);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -112,10 +141,23 @@ export function SiteHeader() {
           <span>chapter<span className="brand-light"> &amp; co.</span></span>
         </Link>
         <nav
+          ref={navRef}
           id="main-navigation"
           className={`site-nav${menuOpen ? ' is-open' : ''}`}
           aria-label="Main navigation"
         >
+          {user && (
+            <div className="mobile-account-profile">
+              <span className="mobile-account-avatar">
+                {avatar ? <img src={avatar} alt="" /> : <span aria-hidden="true">{label.slice(0, 1).toUpperCase()}</span>}
+              </span>
+              <span className="mobile-account-identity">
+                <strong>{label}</strong>
+                {user.email && <small>{user.email}</small>}
+              </span>
+              <Link href="/account#profile" onClick={closeMenu}>Profile</Link>
+            </div>
+          )}
           <Link href="/marketplace" onClick={closeMenu}>Discover</Link>
           <Link href="/#categories" onClick={closeMenu}>Categories</Link>
           <Link href="/sell" onClick={closeMenu}>Sell your books</Link>
@@ -130,13 +172,17 @@ export function SiteHeader() {
         <div className="header-actions">
           <NotificationsBell />
           {user ? (
-            <div className="header-account">
+            <div className="header-account" ref={accountRef}>
               <button
                 type="button"
                 className="header-account-toggle"
                 aria-expanded={accountOpen}
                 aria-haspopup="menu"
-                onClick={() => setAccountOpen((open) => !open)}
+                onClick={() => {
+                  window.dispatchEvent(new Event('chapter-co-close-notifications'));
+                  setMenuOpen(false);
+                  setAccountOpen((open) => !open);
+                }}
               >
                 {avatar ? <img src={avatar} alt="" /> : <span aria-hidden="true">{label.slice(0, 1).toUpperCase()}</span>}
                 <span className="header-account-label">Account</span>
@@ -154,17 +200,33 @@ export function SiteHeader() {
                   {accountError && <span className="header-account-error" role="alert">{accountError}</span>}
                 </div>
               )}
+              <Link
+                className="header-account-mobile-link"
+                href="/account#profile"
+                aria-label="Go to profile settings"
+                onClick={closeMenu}
+              >
+                {avatar ? <img src={avatar} alt="" /> : <span aria-hidden="true">{label.slice(0, 1).toUpperCase()}</span>}
+              </Link>
             </div>
           ) : (
             <Link className="bag" href="/account">Sign in ↗</Link>
           )}
           <button
+            ref={menuToggleRef}
             type="button"
             className="menu-toggle"
             aria-expanded={menuOpen}
             aria-controls="main-navigation"
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-            onClick={() => setMenuOpen((open) => !open)}
+            onClick={() => {
+              const nextOpen = !menuOpen;
+              if (nextOpen) {
+                window.dispatchEvent(new Event('chapter-co-close-notifications'));
+                setAccountOpen(false);
+              }
+              setMenuOpen(nextOpen);
+            }}
           >
             <span>{menuOpen ? 'Close' : 'Menu'}</span>
             <span aria-hidden="true">{menuOpen ? '×' : '☰'}</span>

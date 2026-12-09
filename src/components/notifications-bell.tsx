@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useInAppNotifications } from '@/components/in-app-notifications';
 import type { AppNotification } from '@/components/in-app-notifications';
@@ -40,8 +40,36 @@ export function NotificationsBell() {
   const [isOpen, setIsOpen] = useState(false);
   const [actionError, setActionError] = useState('');
   const [markingAll, setMarkingAll] = useState(false);
+  const controlRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const closeNotifications = () => setIsOpen(false);
+    const onOutsidePointer = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !controlRef.current?.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeNotifications();
+    };
+
+    document.addEventListener('pointerdown', onOutsidePointer);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('chapter-co-close-notifications', closeNotifications);
+    return () => {
+      document.removeEventListener('pointerdown', onOutsidePointer);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('chapter-co-close-notifications', closeNotifications);
+    };
+  }, []);
 
   if (!userId) return null;
+
+  function toggleNotifications() {
+    const nextOpen = !isOpen;
+    if (nextOpen) window.dispatchEvent(new Event('chapter-co-close-header-dropdowns'));
+    setIsOpen(nextOpen);
+  }
 
   async function navigateToNotification(notification: AppNotification) {
     setActionError('');
@@ -90,14 +118,14 @@ export function NotificationsBell() {
   }
 
   return (
-    <div className="notification-control">
+    <div className="notification-control" ref={controlRef}>
       <button
         type="button"
         className="notification-bell"
         aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'}
         aria-expanded={isOpen}
         aria-controls="notification-panel"
-        onClick={() => setIsOpen((open) => !open)}
+        onClick={toggleNotifications}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />

@@ -1,9 +1,13 @@
 const CACHE_NAME = 'chapter-co-offline-v1';
+const STATIC_CACHE_NAME = 'chapter-co-static-v1';
 const OFFLINE_URL = '/offline.html';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.add(OFFLINE_URL)),
+    Promise.all([
+      caches.open(CACHE_NAME).then((cache) => cache.add(OFFLINE_URL)),
+      caches.open(STATIC_CACHE_NAME),
+    ]),
   );
   self.skipWaiting();
 });
@@ -13,7 +17,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key.startsWith('chapter-co-') && key !== CACHE_NAME)
+          .filter((key) => key.startsWith('chapter-co-') && ![CACHE_NAME, STATIC_CACHE_NAME].includes(key))
           .map((key) => caches.delete(key)),
       ),
     ),
@@ -22,7 +26,25 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET' || event.request.mode !== 'navigate') return;
+  if (event.request.method !== 'GET') return;
+
+  const requestUrl = new URL(event.request.url);
+  if (requestUrl.origin !== self.location.origin) return;
+
+  if (requestUrl.pathname.startsWith('/_next/static/')) {
+    event.respondWith((async () => {
+      const cache = await caches.open(STATIC_CACHE_NAME);
+      const cachedResponse = await cache.match(event.request);
+      if (cachedResponse) return cachedResponse;
+
+      const response = await fetch(event.request);
+      if (response.ok) await cache.put(event.request, response.clone());
+      return response;
+    })());
+    return;
+  }
+
+  if (event.request.mode !== 'navigate') return;
 
   event.respondWith(
     fetch(event.request).catch(async () => {

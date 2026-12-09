@@ -48,11 +48,12 @@ export const viewport: Viewport = {
   themeColor: '#a51f2b',
   width: 'device-width',
   initialScale: 1,
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" data-scroll-behavior="smooth">
       <body>
         <OneSignalProvider>
           <SavedBooksProvider>

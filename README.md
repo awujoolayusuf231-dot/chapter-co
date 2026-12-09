@@ -42,6 +42,8 @@ Business rules retained: 10% platform fee / 90% seller share; seller subscriptio
 
 Do not add Paystack secret keys, Supabase secret/service-role keys, or `PROJECT_MANAGEMENT_TOKEN` to `.env.local`, Vercel environment variables, or browser code. They remain in Supabase Edge Function Secrets.
 
+`NEXT_PUBLIC_ONESIGNAL_APP_ID` is already listed in `.env.example`; for local development set it in the project-root `.env.local`. For production, add it under Vercel → Project Settings → Environment Variables for Production (and Preview if needed), then redeploy because `NEXT_PUBLIC_*` values are included at build time.
+
 ## Admin access
 
 1. Register through `/account` and confirm the email address.
@@ -74,8 +76,12 @@ This migration package does not change DNS, the current Vercel project, or the l
    - `https://chapternco.vercel.app/account/reset-password`
    - Add your local development URL only while testing locally.
 5. Update the Supabase Edge Function `SITE_URL` secret to `https://chapternco.vercel.app` (no trailing slash). This is a manual secret change; do not put it in browser code.
+
+### Install the mobile app
+
+The web manifest uses standalone display mode. To hide the normal browser address bar and menu, install Chapter & Co. from the browser (Chrome: menu → **Install app** or **Add to Home screen**; iPhone: Safari Share → **Add to Home Screen**) and launch it from the new home-screen icon. A website cannot hide browser controls while it is open in a regular browser tab. Previously downloaded Next.js static assets are cached for repeat visits; account data, checkout, and other live Supabase features still require a network connection.
 6. Apply `supabase/migrations/20261208190000_seller_subscription_enforcement.sql` and `supabase/migrations/20261209100000_secure_marketplace_reviews.sql` to the existing Supabase project before deploying updated functions. The new review migration adds security-definer RPCs that verify paid-purchase ownership, expose only approved public reviews, and restrict moderation to admins.
-7. Configure the `book-covers` and `ebooks-private` upload policies in Supabase Storage as described below. Keep the existing public cover read policy. Check whether a public `avatars` bucket already exists; if not, create it and add the user-folder upload policies described below.
+7. Configure the `book-covers` and `ebooks-private` upload policies in Supabase Storage as described below. Keep the existing public cover read policy. The public `avatars` bucket and its user-folder policies are configured separately; do not recreate them.
 8. Deploy the updated `seller-portal` and `paystack-webhook` Edge Functions. The seller-portal function uses the migration RPC for approval, allows approved sellers to open the dashboard without an active subscription, verifies a pending Paystack transaction before allowing a retry, and provides secure bank-list, account-resolution, and payout-request actions. The webhook verifies and records subscription payments idempotently.
 9. Keep the existing Paystack webhook URL pointed at the same `paystack-webhook` function. No Paystack dashboard URL change is required if it already targets this function.
 10. Run the end-to-end checklist below in Paystack test mode before switching live traffic.
@@ -139,14 +145,7 @@ The account menu links to the buyer library, profile settings, saved books (`/ac
 
 Review submission is available only to a confirmed account that owns a paid purchase. Apply `20261209100000_secure_marketplace_reviews.sql` before enabling reviews. It removes direct browser table privileges and exposes narrowly scoped RPCs for buyer submission, the buyer's own review status, published approved reviews, and admin moderation. Review writes are pending until an administrator approves them in `/admin`. The functions do not alter payment, download, or seller subscription flows.
 
-In Supabase Storage, create the `avatars` bucket as public only if it does not already exist. In **Storage → Policies**, allow authenticated users to insert only objects whose first folder is their own UUID:
-
-```sql
-bucket_id = 'avatars'
-and (storage.foldername(name))[1] = auth.uid()::text
-```
-
-The profile editor uploads new uniquely named files and does not need client-side update/delete privileges. Public reads should be enabled only for the public avatars bucket; keep private ebooks in `ebooks-private`.
+The profile editor uploads uniquely named files to `avatars/{user.id}/{filename}`, displays their public URL, and uses the existing per-user Storage policies to replace or remove the account's avatar. Keep private ebooks in `ebooks-private`; the avatar UI does not alter that bucket or its policies.
 
 Password recovery uses `/account/reset-password`. Add that redirect to Supabase Auth URL Configuration. Email HTML templates are provided in [supabase/email-templates/confirm-signup.html](./supabase/email-templates/confirm-signup.html), [supabase/email-templates/reset-password.html](./supabase/email-templates/reset-password.html), and [supabase/email-templates/change-email.html](./supabase/email-templates/change-email.html). Copy each template into its matching Supabase Auth email template and confirm the redirect allowlist. Templates are not active until saved in the Supabase Dashboard.
 
