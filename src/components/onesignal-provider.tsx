@@ -140,7 +140,7 @@ export function OneSignalProvider({ children }: { children: ReactNode }) {
 
     initializeOneSignal()
       .then((instance) => {
-        setSdk(instance);
+        setSdk(() => instance);
         setSdkError('');
         setPermission(
           typeof window === 'undefined' || !('Notification' in window)
