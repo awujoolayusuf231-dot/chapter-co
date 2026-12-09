@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { money } from '@/lib/config';
+import { BookShareActions } from '@/components/book-share-actions';
 
 type Book = {
   id: string; title: string; author_name: string; category: string;
@@ -63,14 +64,12 @@ export default async function BookPage({ params }: { params: Promise<{ id: strin
         <div className="product-description">{book.description}</div>
         <Link className="button dark product-buy" href={`/checkout?book=${book.id}`}>Buy this book securely ↗</Link>
         <p className="small-note">Secure checkout with Paystack. You can purchase without creating an account.</p>
-        <div className="product-share">
-          <strong>Share this book</strong>
-          <p>Send this page to readers or use its link in your social posts and ads.</p>
-          <div className="button-row">
-            <a className="button outline" href={`https://wa.me/?text=${encodeURIComponent(`${book.title} by ${book.author_name} — ${siteUrl()}/books/${book.id}`)}`} target="_blank" rel="noreferrer">Share on WhatsApp ↗</a>
-            <a className="button outline" href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(`${siteUrl()}/books/${book.id}`)}`} target="_blank" rel="noreferrer">Share on Facebook ↗</a>
-          </div>
-        </div>
+        <BookShareActions
+          bookId={book.id}
+          title={book.title}
+          authorName={book.author_name}
+          canonicalUrl={siteUrl()}
+        />
       </section>
     </div>
   </main>;

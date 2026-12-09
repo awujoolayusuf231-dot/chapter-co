@@ -42,3 +42,78 @@
 .seller-entry-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .seller-entry-notice .button{color:#fff}
 @media(max-width:700px){.product-page{margin:24px auto 60px;padding:0 17px}.product-layout{grid-template-columns:1fr;gap:25px}.product-image{min-height:320px;padding:20px}.product-image>img{max-height:390px}.product-image .cover-placeholder{height:300px}.product-info{padding:0}.product-info h1{font-size:39px}.seller-book-row{align-items:flex-start;flex-direction:column}.seller-book-actions{justify-content:flex-start}}
+
+/* Responsive navigation, marketplace controls, and seller verification */
+.announcement{overflow:hidden;white-space:nowrap}
+.announcement-track{display:flex;width:max-content;animation:announcement-scroll 34s linear infinite}
+.announcement-track>span{display:block;flex:none;padding:0 38px}
+.announcement-track b{color:#f0b8bc}
+@keyframes announcement-scroll{to{transform:translateX(-50%)}}
+.header{position:sticky;top:0;z-index:100}
+.menu-toggle{display:none}
+.mobile-account-link{display:none}
+.hero-copy,.hero-art,.marketplace-heading{animation:chapter-fade-up .65s ease both}
+.hero-art{animation-delay:.08s}
+@keyframes chapter-fade-up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+.book-card{transition:transform .22s ease,box-shadow .22s ease}
+.book-card:hover{transform:translateY(-5px);box-shadow:0 16px 30px #27181814}
+.book-cover img{transition:transform .35s ease}
+.book-cover:hover img{transform:scale(1.035)}
+.marketplace-page{max-width:1240px;margin:48px auto 90px;padding:0 24px}
+.marketplace-heading{margin-bottom:28px}
+.marketplace-heading h1{font:500 clamp(38px,6vw,64px)/1.08 var(--serif);letter-spacing:-1.8px;margin:14px 0}
+.marketplace-heading>p{color:var(--muted);font-size:13px}
+.marketplace-controls{display:grid;grid-template-columns:minmax(220px,2fr) minmax(170px,1fr) minmax(170px,1fr) auto;align-items:end;gap:12px;padding:18px;background:#fffafa;border:1px solid var(--line)}
+.marketplace-controls label{display:block;color:#555f54;font-size:10px}
+.marketplace-controls input,.marketplace-controls select{display:block;width:100%;min-height:44px;margin-top:7px;padding:11px 12px;border:1px solid #d9dbd2;background:white;color:var(--ink);font-size:12px}
+.clear-filters{white-space:nowrap}
+.marketplace-count{margin:22px 0;color:var(--muted);font-size:11px}
+.marketplace-error{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.marketplace-error p{margin:0}
+.marketplace-page .book-meta h2{font:500 19px var(--serif);margin:7px 0 4px}
+.marketplace-page .book-meta h2 a:hover{text-decoration:underline;text-decoration-color:#b32632;text-underline-offset:3px}
+.share-fallback{display:block;max-width:600px;margin-top:14px}
+.share-fallback input{width:100%;padding:11px;border:1px solid var(--line);background:#fff;font-size:11px}
+.dashboard-nav{position:sticky;top:78px;z-index:40;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;padding:8px 0;background:#ffffffed;backdrop-filter:blur(8px);scrollbar-width:thin}
+.dashboard-nav a{flex:0 0 auto;white-space:nowrap}
+.dashboard-anchor{scroll-margin-top:145px}
+.payout-history{scroll-margin-top:145px}
+.field-error{display:block;margin-top:8px;color:#a13c32;font-size:10px}
+.bank-verification-status{grid-column:1/-1;color:#825d1c!important}
+.bank-verification{padding:14px;background:#f8e9e9;border:1px solid var(--line)}
+.bank-verification>p{margin:0 0 10px}
+.bank-verification .account-confirm{display:flex;align-items:center;gap:10px;margin:8px 0 0}
+.account-confirm input{width:17px!important;height:17px;margin:0!important;flex:0 0 auto}
+@media(max-width:900px){
+  .marketplace-controls{grid-template-columns:1fr 1fr}
+  .marketplace-search{grid-column:1/-1}
+  .clear-filters{min-height:44px}
+}
+@media(max-width:640px){
+  .announcement{font-size:9px}
+  .header{height:66px;min-height:66px;padding:0 17px;position:sticky}
+  .brand{font-size:19px}
+  .site-nav{display:none;position:absolute;top:100%;left:0;right:0;flex-direction:column;gap:0;padding:7px 18px;background:#fffafa;border-bottom:1px solid var(--line);box-shadow:0 14px 20px #2b202015}
+  .site-nav.is-open{display:flex}
+  .site-nav a{padding:14px 4px;border-bottom:1px solid var(--line)}
+  .site-nav a:last-child{border-bottom:0}
+  .mobile-account-link{display:block}
+  .header-actions{gap:8px}
+  .header-actions>a{display:none}
+  .menu-toggle{display:inline-flex;align-items:center;gap:7px;padding:9px 10px;border:1px solid var(--line);background:white;color:#a51f2b;font-size:10px}
+  .menu-toggle span:last-child{font-size:15px}
+  .marketplace-page{margin:30px auto 60px;padding:0 16px}
+  .marketplace-controls{grid-template-columns:1fr}
+  .marketplace-search{grid-column:auto}
+  .marketplace-page .book-cover{height:235px}
+  .dashboard-nav{top:66px;margin:12px -15px 18px;padding:8px 15px}
+  .dashboard-nav a{padding:9px 10px}
+  .dashboard-anchor,.payout-history{scroll-margin-top:130px}
+  .bank-verification{grid-column:auto}
+}
+@media(hover:none){
+  .book-card:hover,.button:hover,.category-card:hover{transform:none}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}

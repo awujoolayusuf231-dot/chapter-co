@@ -9,6 +9,8 @@ import { FUNCTIONS_URL, SUPABASE_PUBLISHABLE_KEY, money } from '@/lib/config';
 type User = { id: string; email?: string | null };
 type SessionState = { user: User; token: string } | null;
 type PortalMessage = { text: string; error: boolean } | null;
+type NigerianBank = { name: string; code: string };
+type VerifiedBankAccount = { account_name: string; account_number: string; bank_code: string };
 type SellerBook = {
   id: string;
   title: string;
@@ -246,10 +248,74 @@ export function SellerDashboard() {
   const [upload, setUpload] = useState<{ front?: File; back?: File; ebook?: File }>({});
   const [payout, setPayout] = useState({
     amount: '',
+    bank_code: '',
     bank_name: '',
-    account_name: '',
     account_number: '',
   });
+  const [banks, setBanks] = useState<NigerianBank[]>([]);
+  const [banksLoading, setBanksLoading] = useState(true);
+  const [banksError, setBanksError] = useState('');
+  const [verifyingAccount, setVerifyingAccount] = useState(false);
+  const [verifiedAccount, setVerifiedAccount] = useState<VerifiedBankAccount | null>(null);
+  const [accountConfirmed, setAccountConfirmed] = useState(false);
+  const [accountVerificationError, setAccountVerificationError] = useState('');
+
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    request<{ banks: NigerianBank[] }>({ action: 'list-banks' }, session.token)
+      .then((result) => {
+        if (active) setBanks(result.banks);
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setBanksError(cause instanceof Error ? cause.message : 'Could not load Nigerian banks.');
+        }
+      })
+      .finally(() => {
+        if (active) setBanksLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [session]);
+
+  useEffect(() => {
+    if (!session || payout.account_number.length !== 10 || !payout.bank_code) {
+      return;
+    }
+
+    let active = true;
+    const timer = window.setTimeout(() => {
+      setVerifyingAccount(true);
+      void (async () => {
+        try {
+          const result = await request<Omit<VerifiedBankAccount, 'bank_code'>>(
+            {
+              action: 'resolve-bank-account',
+              account_number: payout.account_number,
+              bank_code: payout.bank_code,
+            },
+            session.token,
+          );
+          if (active) setVerifiedAccount({ ...result, bank_code: payout.bank_code });
+        } catch (cause) {
+          if (active) {
+            setAccountVerificationError(
+              cause instanceof Error ? cause.message : 'Could not verify this account.',
+            );
+          }
+        } finally {
+          if (active) setVerifyingAccount(false);
+        }
+      })();
+    }, 350);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [session, payout.account_number, payout.bank_code]);
 
   const refresh = useCallback(async () => {
     if (!session) return;
@@ -379,6 +445,13 @@ export function SellerDashboard() {
     }
   }
 
+  function resetBankVerification() {
+    setVerifiedAccount(null);
+    setAccountConfirmed(false);
+    setAccountVerificationError('');
+    setVerifyingAccount(false);
+  }
+
   async function submitBook(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || !data?.subscription_active || loading) return;
@@ -452,6 +525,17 @@ export function SellerDashboard() {
   async function requestPayout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || loading) return;
+    const bank = banks.find((item) => item.code === payout.bank_code);
+    if (
+      !bank ||
+      !verifiedAccount ||
+      verifiedAccount.bank_code !== payout.bank_code ||
+      verifiedAccount.account_number !== payout.account_number ||
+      !accountConfirmed
+    ) {
+      setMessage({ text: 'Verify and confirm the account holder before requesting a payout.', error: true });
+      return;
+    }
     setLoading(true);
     setMessage(null);
     try {
@@ -459,12 +543,17 @@ export function SellerDashboard() {
         {
           action: 'request-payout',
           amount_kobo: Math.round(Number(payout.amount) * 100),
-          ...payout,
+          bank_name: bank.name,
+          bank_code: bank.code,
+          account_number: payout.account_number,
+          account_name: verifiedAccount.account_name,
         },
         session.token,
       );
       setMessage({ text: result.message, error: false });
-      setPayout({ amount: '', bank_name: '', account_name: '', account_number: '' });
+      setPayout({ amount: '', bank_code: '', bank_name: '', account_number: '' });
+      setVerifiedAccount(null);
+      setAccountConfirmed(false);
       await refresh();
     } catch (error) {
       setMessage({
@@ -532,6 +621,7 @@ export function SellerDashboard() {
             <a href="#sales">Sales</a>
             <a href="#earnings">Earnings</a>
             <a href="#payouts">Payouts</a>
+            <a href="#payout-history">Payout History</a>
             <a href="#subscription">Subscription</a>
             <a href="#account-settings">Account Settings</a>
           </nav>
@@ -668,19 +758,89 @@ export function SellerDashboard() {
             <p>Manual payouts are processed by the Chapter & Co. admin team. Minimum request ₦100.</p>
             <p><b>Available: {money(data.available_kobo)}</b></p>
             <form className="form-grid" onSubmit={requestPayout}>
-              <label>Amount (₦)<input type="number" min="100" step="1" required value={payout.amount} onChange={(event) => setPayout({ ...payout, amount: event.target.value })} /></label>
-              <label>Bank name<input required value={payout.bank_name} onChange={(event) => setPayout({ ...payout, bank_name: event.target.value })} /></label>
-              <label>Account name<input required value={payout.account_name} onChange={(event) => setPayout({ ...payout, account_name: event.target.value })} /></label>
-              <label>10-digit account number<input required minLength={10} maxLength={10} value={payout.account_number} onChange={(event) => setPayout({ ...payout, account_number: event.target.value })} /></label>
-              <button className="button dark wide" disabled={loading}>{loading ? 'Submitting…' : 'Request payout'}</button>
+              <label>
+                Amount (₦)
+                <input
+                  type="number"
+                  min="100"
+                  step="1"
+                  required
+                  value={payout.amount}
+                  onChange={(event) => setPayout({ ...payout, amount: event.target.value })}
+                />
+              </label>
+              <label>
+                Nigerian bank
+                <select
+                  required
+                  value={payout.bank_code}
+                  disabled={banksLoading || !!banksError}
+                  onChange={(event) => {
+                    const bank = banks.find((item) => item.code === event.target.value);
+                    setPayout({ ...payout, bank_code: event.target.value, bank_name: bank?.name || '' });
+                    resetBankVerification();
+                  }}
+                >
+                  <option value="">
+                    {banksLoading ? 'Loading banks…' : banksError ? 'Banks unavailable' : 'Select a bank'}
+                  </option>
+                  {banks.map((bank) => (
+                    <option key={bank.code} value={bank.code}>{bank.name}</option>
+                  ))}
+                </select>
+                {banksError && <span className="field-error" role="alert">{banksError}</span>}
+              </label>
+              <label>
+                10-digit account number
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  required
+                  minLength={10}
+                  maxLength={10}
+                  pattern="[0-9]{10}"
+                  value={payout.account_number}
+                  onChange={(event) => {
+                    setPayout({
+                      ...payout,
+                      account_number: event.target.value.replace(/\D/g, '').slice(0, 10),
+                    });
+                    resetBankVerification();
+                  }}
+                />
+              </label>
+              {verifyingAccount && <p className="bank-verification-status" role="status">Verifying account with Paystack…</p>}
+              {accountVerificationError && <p className="form-error wide" role="alert">{accountVerificationError}</p>}
+              {verifiedAccount && (
+                <div className="bank-verification wide">
+                  <p>Verified account holder: <strong>{verifiedAccount.account_name}</strong></p>
+                  <label className="account-confirm">
+                    <input
+                      type="checkbox"
+                      checked={accountConfirmed}
+                      onChange={(event) => setAccountConfirmed(event.target.checked)}
+                    />
+                    I confirm this is the correct payout account.
+                  </label>
+                </div>
+              )}
+              <button
+                className="button dark wide"
+                disabled={loading || banksLoading || verifyingAccount || !verifiedAccount || !accountConfirmed}
+              >
+                {loading ? 'Submitting…' : verifyingAccount ? 'Verifying account…' : 'Request payout'}
+              </button>
             </form>
-            <h3>Payout history</h3>
-            {data.payouts.length ? data.payouts.map((item) => (
-              <div className="list-row" key={item.id}>
-                <span>{money(item.amount_kobo)}<small>{item.bank_name} · {new Date(item.requested_at).toLocaleDateString('en-NG')}</small></span>
-                <span className="status-pill">{item.status}</span>
-              </div>
-            )) : <p>No payout requests yet.</p>}
+            <div id="payout-history" className="payout-history dashboard-anchor">
+              <h3>Payout history</h3>
+              {data.payouts.length ? data.payouts.map((item) => (
+                <div className="list-row" key={item.id}>
+                  <span>{money(item.amount_kobo)}<small>{item.bank_name} · {new Date(item.requested_at).toLocaleDateString('en-NG')}</small></span>
+                  <span className="status-pill">{item.status}</span>
+                </div>
+              )) : <p>No payout requests yet.</p>}
+            </div>
           </section>
 
           <section id="account-settings" className="portal-card dashboard-anchor">

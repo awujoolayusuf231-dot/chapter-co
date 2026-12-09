@@ -15,6 +15,7 @@ A Next.js 16 App Router implementation of the Chapter & Co. Nigerian ebook marke
 | Next.js route | Purpose |
 |---|---|
 | `/` | Editorial storefront, category filters and published catalogue |
+| `/marketplace` | Complete published catalogue with live search, category filters and sorting |
 | `/checkout?book=<uuid>` | Guest checkout; initializes Paystack via existing Edge Function |
 | `/payment/success` | Paystack return page; payment is only confirmed by the webhook |
 | `/account` | Sign in, signup, verified-email purchase claim and secure library downloads |
@@ -70,7 +71,7 @@ This migration package does not change DNS, the current Vercel project, or the l
 5. Update the Supabase Edge Function `SITE_URL` secret to the deployed domain.
 6. Apply `supabase/migrations/20261208190000_seller_subscription_enforcement.sql` to the existing Supabase project before deploying the updated Edge Functions. It installs atomic seller-application review, subscription columns used for webhook idempotency, and the book-row upload guard.
 7. Configure the `book-covers` and `ebooks-private` upload policies in Supabase Storage as described below. Keep the existing public cover read policy.
-8. Deploy the updated `seller-portal` and `paystack-webhook` Edge Functions. The seller-portal function uses the migration RPC for approval, allows approved sellers to open the dashboard without an active subscription, and verifies a pending Paystack transaction before allowing a retry. The webhook verifies and records subscription payments idempotently.
+8. Deploy the updated `seller-portal` and `paystack-webhook` Edge Functions. The seller-portal function uses the migration RPC for approval, allows approved sellers to open the dashboard without an active subscription, verifies a pending Paystack transaction before allowing a retry, and provides secure bank-list, account-resolution, and payout-request actions. The webhook verifies and records subscription payments idempotently.
 9. Keep the existing Paystack webhook URL pointed at the same `paystack-webhook` function. No Paystack dashboard URL change is required if it already targets this function.
 10. Run the end-to-end checklist below in Paystack test mode before switching live traffic.
 
@@ -130,3 +131,5 @@ Sellers see share controls for each published book in `/seller`: copy the public
 ## Seller subscription return and upload gating
 
 The Paystack subscription callback returns to `/seller?subscription=return`. The seller dashboard refreshes the subscription state while the verified Paystack webhook records payment. If confirmation is delayed, the seller can refresh the payment status; the server verifies the stored Paystack reference and keeps uploads locked until the webhook activates a valid subscription. A new charge is blocked while Paystack reports the previous attempt as pending or successful, and retry is offered only after Paystack reports failure, abandonment, reversal, or that the reference was not found. The upload form remains disabled until the subscription row is `active` and its `current_period_end` is still in the future. A browser redirect by itself does not grant upload access. The database RLS/storage rules remain the final enforcement layer.
+
+Payout requests load Nigerian banks and resolve account numbers through the existing `seller-portal` Edge Function. The browser sends the selected `bank_code` and Paystack-resolved account name, but the Edge Function resolves the account again and verifies the bank and account name before inserting the existing payout fields. No database migration is needed for this verification flow; deploy the updated `seller-portal` function.

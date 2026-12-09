@@ -60,6 +60,10 @@ async function paystackTransactionStatus(reference: string) {
 
 const retryablePaymentStatuses = new Set(['failed', 'abandoned', 'reversed', 'not_found']);
 
+function normalizeAccountName(value: unknown) {
+  return String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) });
   if (req.method !== 'POST') return out(req, { error: 'Method not allowed' }, 405);
@@ -125,6 +129,43 @@ Deno.serve(async (req) => {
       );
       if (saveError) throw saveError;
       return out(req, { ok: true, message: 'Application submitted for review.' });
+    }
+
+    if (action === 'list-banks') {
+      if (!isSeller) return out(req, { error: 'Your seller application must be approved first.' }, 403);
+      const banks = await paystack('/bank?country=nigeria&currency=NGN&perPage=100');
+      if (!Array.isArray(banks)) throw new Error('Paystack returned an invalid bank list.');
+      return out(req, {
+        banks: banks
+          .filter((bank) => bank && bank.active !== false && bank.is_active !== false)
+          .map((bank) => ({ name: String(bank.name || ''), code: String(bank.code || '') }))
+          .filter((bank) => bank.name && /^\d{2,6}$/.test(bank.code))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      });
+    }
+
+    if (action === 'resolve-bank-account') {
+      if (!isSeller) return out(req, { error: 'Your seller application must be approved first.' }, 403);
+      const accountNumber = String(body.account_number || '').trim();
+      const bankCode = String(body.bank_code || '').trim();
+      if (!/^\d{10}$/.test(accountNumber) || !/^\d{2,6}$/.test(bankCode)) {
+        return out(req, { error: 'Enter a valid 10-digit account number and select a Nigerian bank.' }, 400);
+      }
+      const resolved = await paystack(
+        `/bank/resolve?account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bankCode)}`,
+      );
+      const verifiedAccountName = String(resolved.account_name || '').trim();
+      const verifiedAccountNumber = String(resolved.account_number || '').replace(/\D/g, '');
+      if (
+        verifiedAccountName.length < 2 ||
+        verifiedAccountNumber !== accountNumber
+      ) {
+        return out(req, { error: 'Paystack could not verify these account details.' }, 422);
+      }
+      return out(req, {
+        account_name: verifiedAccountName,
+        account_number: verifiedAccountNumber,
+      });
     }
 
     if (action === 'start-subscription') {
@@ -364,21 +405,48 @@ Deno.serve(async (req) => {
     if (action === 'request-payout') {
       if (!isSeller) return out(req, { error: 'Your seller application must be approved first.' }, 403);
       const amount = Math.floor(Number(body.amount_kobo));
-      const bank = String(body.bank_name || '').trim();
-      const account = String(body.account_name || '').trim();
+      const submittedBankName = String(body.bank_name || '').trim();
+      const submittedAccountName = String(body.account_name || '').trim();
+      const bankCode = String(body.bank_code || '').trim();
       const number = String(body.account_number || '').replace(/\D/g, '');
       if (
         !Number.isSafeInteger(amount) ||
         amount < 10000 ||
-        bank.length < 2 ||
-        account.length < 2 ||
-        number.length !== 10
+        submittedBankName.length < 2 ||
+        submittedAccountName.length < 2 ||
+        number.length !== 10 ||
+        !/^\d{2,6}$/.test(bankCode)
       ) {
         return out(
           req,
-          { error: 'Minimum payout is ₦100. Enter bank, account name and a 10-digit account number.' },
+          { error: 'Minimum payout is ₦100. Select a bank, verify its account name and enter a 10-digit account number.' },
           400,
         );
+      }
+
+      const [banks, resolvedAccount] = await Promise.all([
+        paystack('/bank?country=nigeria&currency=NGN&perPage=100'),
+        paystack(
+          `/bank/resolve?account_number=${encodeURIComponent(number)}&bank_code=${encodeURIComponent(bankCode)}`,
+        ),
+      ]);
+      if (!Array.isArray(banks)) throw new Error('Paystack returned an invalid bank list.');
+      const selectedBank = banks.find(
+        (bank) =>
+          String(bank.code || '') === bankCode &&
+          bank.active !== false &&
+          bank.is_active !== false,
+      );
+      const verifiedAccountName = String(resolvedAccount.account_name || '').trim();
+      const verifiedAccountNumber = String(resolvedAccount.account_number || '').replace(/\D/g, '');
+      if (
+        !selectedBank ||
+        normalizeAccountName(selectedBank.name) !== normalizeAccountName(submittedBankName) ||
+        verifiedAccountNumber !== number ||
+        !verifiedAccountName ||
+        normalizeAccountName(verifiedAccountName) !== normalizeAccountName(submittedAccountName)
+      ) {
+        return out(req, { error: 'The selected bank or account name does not match Paystack’s verified account details.' }, 422);
       }
 
       const [salesResult, reservationsResult] = await Promise.all([
@@ -409,9 +477,9 @@ Deno.serve(async (req) => {
       const { error } = await db.from('seller_payout_requests').insert({
         seller_id: user.id,
         amount_kobo: amount,
-        bank_name: bank,
-        account_name: account,
-        account_number: number,
+        bank_name: String(selectedBank.name),
+        account_name: verifiedAccountName,
+        account_number: verifiedAccountNumber,
       });
       if (error) throw error;
       return out(req, { ok: true, message: 'Payout request submitted.' });
