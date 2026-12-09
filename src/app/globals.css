@@ -231,6 +231,8 @@
 .editorial-book:hover{animation-play-state:paused;transform:rotateX(2deg) rotateY(-7deg) rotate(-5deg)}
 @keyframes editorial-book-float{0%,100%{translate:0 0}50%{translate:0 -8px}}
 @media(max-width:640px){
+  .header-account-toggle{display:none}
+  .header-account .header-account-mobile-link{display:grid}
   .header-account-toggle{width:36px;height:36px;justify-content:center;padding:3px}
   .header-account-toggle>span:nth-child(2),.header-account-toggle>span:last-child{display:none}
   .header-account .header-account-mobile-link{width:36px;height:36px;display:grid;place-items:center;overflow:hidden;border:1px solid var(--line);border-radius:50%;background:#fffafa;color:#a51f2b;font-size:12px;font-weight:700}

@@ -1,5 +1,5 @@
 const CACHE_NAME = 'chapter-co-offline-v1';
-const STATIC_CACHE_NAME = 'chapter-co-static-v1';
+const STATIC_CACHE_NAME = 'chapter-co-static-v2';
 const OFFLINE_URL = '/offline.html';
 
 self.addEventListener('install', (event) => {
@@ -34,12 +34,15 @@ self.addEventListener('fetch', (event) => {
   if (requestUrl.pathname.startsWith('/_next/static/')) {
     event.respondWith((async () => {
       const cache = await caches.open(STATIC_CACHE_NAME);
-      const cachedResponse = await cache.match(event.request);
-      if (cachedResponse) return cachedResponse;
-
-      const response = await fetch(event.request);
-      if (response.ok) await cache.put(event.request, response.clone());
-      return response;
+      try {
+        const response = await fetch(event.request);
+        if (response.ok) await cache.put(event.request, response.clone());
+        return response;
+      } catch (error) {
+        const cachedResponse = await cache.match(event.request);
+        if (cachedResponse) return cachedResponse;
+        throw error;
+      }
     })());
     return;
   }
