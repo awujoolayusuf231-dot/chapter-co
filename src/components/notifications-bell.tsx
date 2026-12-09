@@ -80,10 +80,12 @@ export function NotificationsBell() {
       return;
     }
 
-    if (notification.action_url) {
+    const isReviewNotification = notification.event_type.toLowerCase().includes('review');
+    const actionUrl = isReviewNotification ? '/account?tab=reviews' : notification.action_url;
+    if (actionUrl) {
       let destination: URL;
       try {
-        destination = new URL(notification.action_url, window.location.origin);
+        destination = new URL(actionUrl, window.location.origin);
       } catch {
         setActionError('This notification has an invalid destination.');
         return;

@@ -351,7 +351,7 @@ Deno.serve(async (req) => {
         db.from('seller_subscriptions').select('*').eq('seller_id', user.id).maybeSingle(),
         db
           .from('purchases')
-          .select('id,amount_kobo,paid_at,seller_net_kobo,seller_settlement_mode,books!inner(title,seller_id)')
+          .select('id,buyer_id,amount_kobo,paid_at,seller_net_kobo,seller_settlement_mode,books!inner(title,seller_id)')
           .eq('status', 'paid')
           .eq('books.seller_id', user.id),
         db

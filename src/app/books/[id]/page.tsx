@@ -83,6 +83,11 @@ export default async function BookPage({ params }: { params: Promise<{ id: strin
         />
       </section>
     </div>
-    <BookReviews bookId={book.id} />
+    <BookReviews bookId={book.id} sellerId={book.seller_id} />
+    <p className="book-author-reviews-link">
+      <Link href={`/profiles/${encodeURIComponent(book.seller_id)}`}>
+        See approved reviews for {book.author_name}
+      </Link>
+    </p>
   </main>;
 }

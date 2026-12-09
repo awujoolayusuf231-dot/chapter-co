@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import type { FormEvent } from 'react';
 import Link from 'next/link';
 import type { User } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
+import { MarketplaceReviewForm } from '@/components/marketplace-review-form';
 
 type Review = {
   id: string;
@@ -13,21 +13,19 @@ type Review = {
   created_at: string;
 };
 
-export function BookReviews({ bookId }: { bookId: string }) {
+export function BookReviews({ bookId, sellerId }: { bookId: string; sellerId: string }) {
   const client = useMemo(() => createClient(), []);
   const [user, setUser] = useState<User | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [purchaseId, setPurchaseId] = useState('');
   const [reviewStatus, setReviewStatus] = useState('');
-  const [rating, setRating] = useState('5');
-  const [reviewText, setReviewText] = useState('');
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState(false);
 
   useEffect(() => {
     let active = true;
+    let eligibilityRequest = 0;
     const loadReviews = async () => {
       const { data, error: reviewsError } = await client.rpc('chapter_co_list_book_reviews', {
         p_book_id: bookId,
@@ -36,30 +34,43 @@ export function BookReviews({ bookId }: { bookId: string }) {
       if (active) setReviews((data || []) as Review[]);
     };
     const loadEligibility = async (nextUser: User | null) => {
+      const request = ++eligibilityRequest;
       if (!active) return;
       setUser(nextUser);
       setPurchaseId('');
       setReviewStatus('');
+      setError(false);
+      setMessage('');
+      if (nextUser?.id === sellerId) return;
       if (!nextUser?.email_confirmed_at) return;
 
-      const { data, error: purchaseError } = await client
-        .from('purchases')
-        .select('id')
-        .eq('buyer_id', nextUser.id)
-        .eq('book_id', bookId)
-        .eq('status', 'paid')
-        .limit(1)
-        .maybeSingle();
-      if (purchaseError) throw purchaseError;
-      if (!active || !data) return;
-      setPurchaseId(data.id);
+      try {
+        const { data, error: purchaseError } = await client
+          .from('purchases')
+          .select('id')
+          .eq('buyer_id', nextUser.id)
+          .eq('book_id', bookId)
+          .eq('status', 'paid')
+          .limit(1)
+          .maybeSingle();
+        if (purchaseError) throw purchaseError;
+        if (!active || request !== eligibilityRequest || !data) return;
+        setPurchaseId(data.id);
 
-      const { data: status, error: statusError } = await client.rpc(
-        'chapter_co_purchase_review_status',
-        { p_purchase_id: data.id },
-      );
-      if (statusError) throw statusError;
-      if (active) setReviewStatus(String(status || 'not_submitted'));
+        const { data: status, error: statusError } = await client.rpc(
+          'chapter_co_purchase_review_status',
+          { p_purchase_id: data.id },
+        );
+        if (statusError) throw statusError;
+        if (active && request === eligibilityRequest) {
+          setReviewStatus(String(status || 'not_submitted'));
+        }
+      } catch (cause) {
+        if (active && request === eligibilityRequest) {
+          setError(true);
+          setMessage(cause instanceof Error ? cause.message : 'Could not check review eligibility.');
+        }
+      }
     };
 
     void Promise.all([
@@ -77,41 +88,13 @@ export function BookReviews({ bookId }: { bookId: string }) {
     });
 
     const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
-      void loadEligibility(session?.user || null).catch((cause: unknown) => {
-        if (!active) return;
-        setError(true);
-        setMessage(cause instanceof Error ? cause.message : 'Could not check review eligibility.');
-      });
+      void loadEligibility(session?.user || null);
     });
     return () => {
       active = false;
       listener.subscription.unsubscribe();
     };
-  }, [bookId, client]);
-
-  async function submitReview(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!purchaseId) return;
-    setSubmitting(true);
-    setError(false);
-    setMessage('');
-    try {
-      const { error: submitError } = await client.rpc('chapter_co_submit_marketplace_review', {
-        p_purchase_id: purchaseId,
-        p_rating: Number(rating),
-        p_review_text: reviewText.trim(),
-      });
-      if (submitError) throw submitError;
-      setReviewStatus('pending');
-      setMessage('Thank you. Your verified-purchase review has been sent for moderation.');
-      setReviewText('');
-    } catch (cause) {
-      setError(true);
-      setMessage(cause instanceof Error ? cause.message : 'Could not submit your review.');
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  }, [bookId, client, sellerId]);
 
   return (
     <section className="book-reviews" aria-labelledby="book-reviews-title">
@@ -134,26 +117,20 @@ export function BookReviews({ bookId }: { bookId: string }) {
         </div>
       )}
       {user && purchaseId && reviewStatus === 'not_submitted' && (
-        <form className="review-form" onSubmit={submitReview}>
-          <h3>Share a review</h3>
-          <label>
-            Rating
-            <select value={rating} onChange={(event) => setRating(event.target.value)}>
-              {[5, 4, 3, 2, 1].map((value) => <option key={value} value={value}>{value} / 5</option>)}
-            </select>
-          </label>
-          <label>
-            Your review
-            <textarea value={reviewText} onChange={(event) => setReviewText(event.target.value)} minLength={10} maxLength={2000} required />
-          </label>
-          <button className="button dark" type="submit" disabled={submitting}>
-            {submitting ? 'Submitting…' : 'Submit verified review'}
-          </button>
-        </form>
+        <MarketplaceReviewForm
+          purchaseId={purchaseId}
+          reviewerRole="buyer"
+          onSubmitted={() => {
+            setReviewStatus('pending');
+            setMessage('Your review was submitted and is awaiting moderation.');
+            setError(false);
+          }}
+        />
       )}
+      {user?.id === sellerId && <p className="small-note">You cannot review your own book.</p>}
       {user && purchaseId && reviewStatus && reviewStatus !== 'not_submitted' && (
         <p className="notice">
-          {reviewStatus === 'approved' ? 'You have already reviewed this book.' :
+          {reviewStatus === 'approved' ? 'Your review has been approved.' :
             reviewStatus === 'rejected' ? 'Your previous review was not approved.' :
               'Your verified-purchase review is awaiting moderation.'}
         </p>

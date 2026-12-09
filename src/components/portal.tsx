@@ -190,6 +190,8 @@ export function AccountPortal() {
           </div>
           <div className="account-shortcuts">
             <Link href="#profile">Profile settings</Link>
+            <Link href={`/profiles/${encodeURIComponent(user.id)}`}>My public reviews</Link>
+            <Link href="/account?tab=reviews">Write reviews</Link>
             <Link href="/account/saved">Saved books</Link>
             <Link href="/account/recent">Recently viewed</Link>
           </div>

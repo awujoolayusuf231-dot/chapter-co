@@ -5,6 +5,7 @@ import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '@/lib/config';
 
 export type PublishedBook = {
   id: string;
+  seller_id: string;
   title: string;
   author_name: string;
   category: string | null;
@@ -25,7 +26,7 @@ const publicSupabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 export const getPublishedBook = cache(async (id: string): Promise<PublishedBook | null> => {
   const { data, error } = await publicSupabase
     .from('books')
-    .select('id,title,author_name,category,description,price_kobo,format,front_cover_path')
+    .select('id,seller_id,title,author_name,category,description,price_kobo,format,front_cover_path')
     .eq('id', id)
     .eq('status', 'published')
     .maybeSingle();

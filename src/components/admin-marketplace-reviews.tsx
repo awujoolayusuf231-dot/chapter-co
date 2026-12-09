@@ -9,6 +9,7 @@ type PendingReview = {
   book_id: string;
   book_title: string;
   author_name: string;
+  reviewer_role: 'buyer' | 'seller';
   rating: number;
   review_text: string;
   created_at: string;
@@ -108,7 +109,7 @@ export function AdminMarketplaceReviews() {
       {!loading && !reviews.length && <p>No reviews are waiting for moderation.</p>}
       {reviews.map((review) => (
         <article className="admin-item" key={review.review_id}>
-          <b>{review.book_title}</b>
+          <b>{review.reviewer_role === 'seller' ? 'Seller Review' : 'Buyer Review'} · {review.book_title}</b>
           <small>{review.author_name} · {'★'.repeat(Math.max(0, Math.min(5, review.rating)))} · {new Date(review.created_at).toLocaleDateString('en-NG')}</small>
           <p>{review.review_text}</p>
           <div className="button-row">
