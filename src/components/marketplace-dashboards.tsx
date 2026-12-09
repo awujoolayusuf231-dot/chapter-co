@@ -29,6 +29,7 @@ type SellerSale = {
   purchase_id: string;
   buyer_id: string | null;
   seller_review_status?: string;
+  seller_review_error?: string;
   amount_kobo: number;
   seller_net_kobo: number;
   paid_at: string;
@@ -336,13 +337,63 @@ export function SellerDashboard() {
     return result;
   }, [session]);
 
+  useEffect(() => {
+    if (!session || !data?.sales) return;
+    let active = true;
+    const pendingChecks = data.sales.filter((sale) =>
+      sale.buyer_id &&
+      sale.buyer_id !== session.user.id &&
+      sale.books?.seller_id === session.user.id &&
+      sale.seller_review_status === undefined,
+    );
+    if (!pendingChecks.length) return;
+
+    const client = createClient();
+    void Promise.all(pendingChecks.map(async (sale) => {
+      const { data: status, error } = await client.rpc(
+        'chapter_co_purchase_review_status',
+        { p_purchase_id: sale.purchase_id },
+      );
+      return {
+        purchaseId: sale.purchase_id,
+        status: error ? 'error' : String(status || 'not_submitted'),
+        error: error?.message,
+      };
+    })).then((statuses) => {
+      if (!active) return;
+      setData((current) => current && ({
+        ...current,
+        sales: current.sales?.map((sale) => {
+          const reviewStatus = statuses.find((item) => item.purchaseId === sale.purchase_id);
+          return reviewStatus
+            ? {
+              ...sale,
+              seller_review_status: reviewStatus.status,
+              seller_review_error: reviewStatus.error,
+            }
+            : sale;
+        }),
+      }));
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [data?.sales, session]);
+
   async function refreshSellerReviewStatus(purchaseId: string) {
     try {
-      const latest = await refresh();
-      const status = latest?.sales?.find((sale) => sale.purchase_id === purchaseId)?.seller_review_status;
-      if (!status || status === 'not_submitted') {
-        throw new Error('Review was submitted, but the seller review status has not refreshed yet.');
-      }
+      const { data: status, error } = await createClient().rpc(
+        'chapter_co_purchase_review_status',
+        { p_purchase_id: purchaseId },
+      );
+      if (error) throw error;
+      setData((current) => current && ({
+        ...current,
+        sales: current.sales?.map((sale) => sale.purchase_id === purchaseId
+          ? { ...sale, seller_review_status: String(status || 'not_submitted'), seller_review_error: undefined }
+          : sale),
+      }));
       setMessage({ text: 'Review submitted. Your status has been refreshed.', error: false });
     } catch (cause) {
       setMessage({
@@ -777,7 +828,11 @@ export function SellerDashboard() {
                     <span className="small-note" role="status">Buyer review unavailable.</span>
                   ) : sale.buyer_id === session.user.id || sale.books?.seller_id !== session.user.id ? null : !sale.seller_review_status ? (
                     <span className="seller-review-status-error" role="alert">
-                      Seller review status is unavailable. Refresh the dashboard and try again.
+                      {sale.seller_review_error || 'Checking review status…'}
+                    </span>
+                  ) : sale.seller_review_status === 'error' ? (
+                    <span className="seller-review-status-error" role="alert">
+                      {sale.seller_review_error || 'Could not check the review status.'}
                     </span>
                   ) : sale.seller_review_status === 'not_submitted' ? (
                     <button

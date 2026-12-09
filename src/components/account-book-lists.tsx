@@ -39,14 +39,26 @@ export function AccountBookLists({ kind }: { kind: 'saved' | 'recent' }) {
     setLoading(true);
     setError('');
     try {
-      const table = kind === 'saved' ? 'saved_books' : 'recently_viewed_books';
-      let query = client.from(table).select('id,book_id,created_at,viewed_at').eq('user_id', userId);
-      query = kind === 'saved'
-        ? query.order('created_at', { ascending: false })
-        : query.order('viewed_at', { ascending: false });
-      const { data, error: rowsError } = await query.limit(100);
-      if (rowsError) throw rowsError;
-      const rows = (data || []) as AccountBookRow[];
+      let rows: AccountBookRow[];
+      if (kind === 'saved') {
+        const { data, error: rowsError } = await client
+          .from('saved_books')
+          .select('id,book_id,created_at')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(100);
+        if (rowsError) throw rowsError;
+        rows = data || [];
+      } else {
+        const { data, error: rowsError } = await client
+          .from('recently_viewed_books')
+          .select('id,book_id,created_at,viewed_at')
+          .eq('user_id', userId)
+          .order('viewed_at', { ascending: false })
+          .limit(100);
+        if (rowsError) throw rowsError;
+        rows = data || [];
+      }
       if (!rows.length) {
         setItems([]);
         return;

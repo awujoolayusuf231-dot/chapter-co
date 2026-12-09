@@ -23,11 +23,9 @@ type PurchaseRow = {
 };
 
 type SaleRow = {
-  id: string;
   purchase_id: string;
   buyer_id: string | null;
   paid_at: string;
-  seller_review_status?: string;
   books: { title: string; seller_id: string } | null;
 };
 
@@ -98,7 +96,7 @@ export function AccountReviewCenter() {
           .maybeSingle();
         if (profileError) throw profileError;
 
-        let sellerOpportunities: ReviewOpportunity[] = [];
+        let sellerOpportunities: Omit<ReviewOpportunity, 'status'>[] = [];
         if (profile?.role === 'seller' && sessionData.session?.access_token) {
           const sales = await loadSellerSales(sessionData.session.access_token);
           sellerOpportunities = sales.slice(0, 25).flatMap((sale) => {
@@ -109,7 +107,6 @@ export function AccountReviewCenter() {
               paidAt: sale.paid_at,
               role: 'seller' as const,
               revieweeId: sale.buyer_id,
-              status: sale.seller_review_status || 'status_unavailable',
             }];
           });
         }
@@ -121,10 +118,6 @@ export function AccountReviewCenter() {
           }
         }
         const checked = await Promise.all([...uniqueOpportunities.values()].map(async (opportunity) => {
-          if (opportunity.role === 'seller') {
-            const sale = sellerOpportunities.find((item) => item.purchaseId === opportunity.purchaseId);
-            return { ...opportunity, status: sale?.status || 'status_unavailable' };
-          }
           const { data: status, error: statusError } = await client.rpc(
             'chapter_co_purchase_review_status',
             { p_purchase_id: opportunity.purchaseId },
@@ -202,11 +195,7 @@ export function AccountReviewCenter() {
                 </Link>
               )}
             </div>
-            {opportunity.status === 'status_unavailable' ? (
-              <p className="form-error" role="alert">
-                Seller review status is unavailable. Refresh the page and try again.
-              </p>
-            ) : opportunity.status === 'not_submitted' ? (
+            {opportunity.status === 'not_submitted' ? (
               <MarketplaceReviewForm
                 purchaseId={opportunity.purchaseId}
                 reviewerRole={opportunity.role}

@@ -373,28 +373,9 @@ Deno.serve(async (req) => {
       const subscription = subscriptionResult.data || null;
       const sales = salesResult.data || [];
       const payouts = payoutsResult.data || [];
-      const reviewStatusByPurchase = new Map<string, string>();
-      if (sales.length) {
-        const buyerIdByPurchase = new Map(
-          sales.map((sale) => [sale.id, sale.buyer_id] as const),
-        );
-        const { data: sellerReviews, error: sellerReviewsError } = await db
-          .from('marketplace_reviews')
-          .select('purchase_id,reviewee_id,status')
-          .eq('reviewer_id', user.id)
-          .eq('reviewer_role', 'seller')
-          .in('purchase_id', sales.map((sale) => sale.id));
-        if (sellerReviewsError) throw sellerReviewsError;
-        for (const review of sellerReviews || []) {
-          if (buyerIdByPurchase.get(review.purchase_id) === review.reviewee_id) {
-            reviewStatusByPurchase.set(review.purchase_id, String(review.status));
-          }
-        }
-      }
       const salesWithReviewStatus = sales.map((sale) => ({
         ...sale,
         purchase_id: sale.id,
-        seller_review_status: reviewStatusByPurchase.get(sale.id) || 'not_submitted',
       }));
       const earned = sales.reduce((total, sale) => total + Number(sale.seller_net_kobo || 0), 0);
       const manual = sales
