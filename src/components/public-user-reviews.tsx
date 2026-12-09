@@ -40,7 +40,7 @@ function ReviewerAvatar({ name, imageUrl }: { name: string; imageUrl: string }) 
   );
 }
 
-function ExpandableReviewText({ text, reviewId }: { text: string; reviewId: string }) {
+export function ExpandableReviewText({ text, reviewId }: { text: string; reviewId: string }) {
   const textRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [canExpand, setCanExpand] = useState(false);

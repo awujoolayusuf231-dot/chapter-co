@@ -26,15 +26,13 @@ type Subscription = {
 } | null;
 type SellerSale = {
   id: string;
+  purchase_id: string;
   buyer_id: string | null;
+  seller_review_status?: string;
   amount_kobo: number;
   seller_net_kobo: number;
   paid_at: string;
-  books: { title: string } | null;
-};
-type SellerReviewStatus = {
-  status: string;
-  error?: string;
+  books: { title: string; seller_id: string } | null;
 };
 type SellerData = {
   books: SellerBook[];
@@ -250,7 +248,6 @@ export function SellerDashboard() {
   const { session, ready } = usePortalSession();
   const [data, setData] = useState<SellerData | null>(null);
   const [message, setMessage] = useState<PortalMessage>(null);
-  const [saleReviewStatuses, setSaleReviewStatuses] = useState<Record<string, SellerReviewStatus>>({});
   const [saleReviewTarget, setSaleReviewTarget] = useState<SellerSale | null>(null);
   const [loading, setLoading] = useState(true);
   const [subscribing, setSubscribing] = useState(false);
@@ -274,68 +271,6 @@ export function SellerDashboard() {
     const dialog = reviewDialogRef.current;
     if (saleReviewTarget && dialog && !dialog.open) dialog.showModal();
   }, [saleReviewTarget]);
-
-  useEffect(() => {
-    if (!session || !data?.sales) return;
-    let active = true;
-    const eligibleSales = data.sales.filter(
-      (sale) => !!sale.buyer_id && sale.buyer_id !== session.user.id,
-    );
-    const client = createClient();
-    void Promise.all(eligibleSales.map(async (sale) => {
-      try {
-        const { data: status, error: statusError } = await client.rpc(
-          'chapter_co_purchase_review_status',
-          { p_purchase_id: sale.id },
-        );
-        if (statusError) throw statusError;
-        return [sale.id, { status: String(status || 'not_submitted') }] as const;
-      } catch (cause) {
-        return [
-          sale.id,
-          {
-            status: 'error',
-            error: cause instanceof Error ? cause.message : 'Could not check review status.',
-          },
-        ] as const;
-      }
-    })).then((entries) => {
-      if (!active) return;
-      setSaleReviewStatuses((current) => ({
-        ...current,
-        ...Object.fromEntries(entries),
-      }));
-    });
-    return () => {
-      active = false;
-    };
-  }, [data?.sales, session]);
-
-  async function refreshSaleReviewStatus(sale: SellerSale) {
-    const client = createClient();
-    try {
-      const { data: status, error: statusError } = await client.rpc(
-        'chapter_co_purchase_review_status',
-        { p_purchase_id: sale.id },
-      );
-      if (statusError) throw statusError;
-      setSaleReviewStatuses((current) => ({
-        ...current,
-        [sale.id]: { status: String(status || 'not_submitted') },
-      }));
-      setMessage({ text: 'Review submitted. Your status has been updated.', error: false });
-    } catch (cause) {
-      const error = cause instanceof Error ? cause.message : 'Could not refresh review status.';
-      setSaleReviewStatuses((current) => ({
-        ...current,
-        [sale.id]: {
-          status: 'error',
-          error,
-        },
-      }));
-      setMessage({ text: `Review submitted, but status could not be refreshed: ${error}`, error: true });
-    }
-  }
 
   useEffect(() => {
     if (!session) return;
@@ -400,6 +335,24 @@ export function SellerDashboard() {
     setData(result);
     return result;
   }, [session]);
+
+  async function refreshSellerReviewStatus(purchaseId: string) {
+    try {
+      const latest = await refresh();
+      const status = latest?.sales?.find((sale) => sale.purchase_id === purchaseId)?.seller_review_status;
+      if (!status || status === 'not_submitted') {
+        throw new Error('Review was submitted, but the seller review status has not refreshed yet.');
+      }
+      setMessage({ text: 'Review submitted. Your status has been refreshed.', error: false });
+    } catch (cause) {
+      setMessage({
+        text: cause instanceof Error
+          ? cause.message
+          : 'Review submitted, but its status could not be refreshed.',
+        error: true,
+      });
+    }
+  }
 
   useEffect(() => {
     if (!session) return;
@@ -822,9 +775,11 @@ export function SellerDashboard() {
                   <strong>{money(sale.amount_kobo)}</strong>
                   {!sale.buyer_id ? (
                     <span className="small-note" role="status">Buyer review unavailable.</span>
-                  ) : sale.buyer_id === session.user.id ? null : !saleReviewStatuses[sale.id] ? (
-                    <span className="small-note" role="status">Checking review status…</span>
-                  ) : saleReviewStatuses[sale.id].status === 'not_submitted' ? (
+                  ) : sale.buyer_id === session.user.id || sale.books?.seller_id !== session.user.id ? null : !sale.seller_review_status ? (
+                    <span className="seller-review-status-error" role="alert">
+                      Seller review status is unavailable. Refresh the dashboard and try again.
+                    </span>
+                  ) : sale.seller_review_status === 'not_submitted' ? (
                     <button
                       type="button"
                       className="button outline seller-rate-buyer"
@@ -832,10 +787,6 @@ export function SellerDashboard() {
                     >
                       Rate Buyer
                     </button>
-                  ) : saleReviewStatuses[sale.id].status === 'error' ? (
-                    <span className="seller-review-status-error" role="alert">
-                      {saleReviewStatuses[sale.id].error || 'Could not check review status.'}
-                    </span>
                   ) : (
                     <span className="seller-review-submitted" role="status">Review submitted</span>
                   )}
@@ -972,7 +923,7 @@ export function SellerDashboard() {
             </button>
           </div>
           <MarketplaceReviewForm
-            purchaseId={saleReviewTarget.id}
+            purchaseId={saleReviewTarget.purchase_id}
             reviewerRole="seller"
             submitLabel="Submit Review"
             onCancel={() => reviewDialogRef.current?.close()}
@@ -980,12 +931,16 @@ export function SellerDashboard() {
               const sale = saleReviewTarget;
               reviewDialogRef.current?.close();
               setSaleReviewTarget(null);
-              setSaleReviewStatuses((current) => ({
+              setData((current) => current && ({
                 ...current,
-                [sale.id]: { status: 'pending' },
+                sales: current.sales?.map((item) =>
+                  item.purchase_id === sale.purchase_id
+                    ? { ...item, seller_review_status: 'pending' }
+                    : item,
+                ),
               }));
               setMessage({ text: 'Review submitted. Refreshing review status…', error: false });
-              void refreshSaleReviewStatus(sale);
+              void refreshSellerReviewStatus(sale.purchase_id);
             }}
           />
         </dialog>

@@ -161,6 +161,7 @@ export function SiteHeader() {
           <Link href="/marketplace" onClick={closeMenu}>Discover</Link>
           <Link href="/#categories" onClick={closeMenu}>Categories</Link>
           <Link href="/sell" onClick={closeMenu}>Sell your books</Link>
+          <a href="https://support.chapternco.online" onClick={closeMenu}>Contact Support</a>
           <Link className="mobile-account-link" href="/account" onClick={closeMenu}>Your library / Sign in</Link>
           {user && (
             <>

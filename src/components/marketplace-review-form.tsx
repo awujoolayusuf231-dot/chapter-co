@@ -47,7 +47,12 @@ export function MarketplaceReviewForm({
         p_review_text: trimmedReview,
         p_reviewer_role: reviewerRole,
       });
-      if (submitError) throw submitError;
+      if (submitError) {
+        if (process.env.NODE_ENV !== 'production') {
+          console.error('Marketplace review submission RPC failed:', submitError);
+        }
+        throw submitError;
+      }
       onSubmitted();
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Could not submit your review.';
