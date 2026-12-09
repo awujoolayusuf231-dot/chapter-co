@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { money } from '@/lib/config';
+import { SavedBookButton } from '@/components/saved-book-button';
+import { RevealOnScroll } from '@/components/reveal-on-scroll';
 
 type Book = {
   id: string;
@@ -102,16 +104,17 @@ export function Storefront() {
             { name: 'Career', n: '02 / WORK & PURPOSE', title: 'Do meaningful work.', icon: '↗', cls: 'cat-work' },
             { name: 'Personal Growth', n: '03 / PERSONAL GROWTH', title: 'Live with intention.', icon: '✳', cls: 'cat-life' },
             { name: 'Money', n: '04 / MONEY', title: 'Build a healthier future.', icon: '⌁', cls: 'cat-money' },
-          ].map((item) => (
-            <Link
-              key={item.name}
-              className={`category-card ${item.cls}`}
-              href={`/marketplace?category=${encodeURIComponent(item.name)}`}
-            >
-              <span className="category-icon">{item.icon}</span>
-              <span><small>{item.n}</small><strong>{item.title}</strong></span>
-              <b>↗</b>
-            </Link>
+          ].map((item, index) => (
+            <RevealOnScroll key={item.name} delayMs={index * 70}>
+              <Link
+                className={`category-card ${item.cls}`}
+                href={`/marketplace?category=${encodeURIComponent(item.name)}`}
+              >
+                <span className="category-icon">{item.icon}</span>
+                <span><small>{item.n}</small><strong>{item.title}</strong></span>
+                <b>↗</b>
+              </Link>
+            </RevealOnScroll>
           ))}
         </div>
       </section>
@@ -162,6 +165,7 @@ export function Storefront() {
                       <strong>{money(book.price_kobo)}</strong>
                       <Link className="add-btn" href={`/books/${book.id}`} aria-label={`View ${book.title}`}>+</Link>
                     </div>
+                    <div className="book-save-row"><SavedBookButton bookId={book.id} title={book.title} /></div>
                   </div>
                 </article>
               ))}
@@ -175,7 +179,7 @@ export function Storefront() {
       </section>
 
       <section className="editorial">
-        <div className="editorial-art"><div className="editorial-book">THE<br />ART OF<br /><em>STARTING</em><small>A PRACTICAL GUIDE TO BEGINNING AGAIN</small></div></div>
+        <RevealOnScroll className="editorial-art"><div className="editorial-book">THE<br />ART OF<br /><em>STARTING</em><small>A PRACTICAL GUIDE TO BEGINNING AGAIN</small></div></RevealOnScroll>
         <div className="editorial-copy">
           <span className="eyebrow">A NOTE TO YOUR FUTURE SELF</span>
           <h2>You don’t need<br />a new life. Just<br /><em>a new page.</em></h2>

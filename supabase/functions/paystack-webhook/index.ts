@@ -372,9 +372,11 @@ Deno.serve(async (req) => {
       .eq('id', order.book_id)
       .maybeSingle();
     if (bookError) throw bookError;
-    const site = Deno.env.get('SITE_URL') || 'https://chapterandco.vercel.app';
+    const site = Deno.env.get('SITE_URL') || 'https://chapternco.vercel.app';
     const resend = Deno.env.get('RESEND_API_KEY');
-    if (resend) {
+    if (!resend) {
+      console.error('Purchase confirmation email skipped: RESEND_API_KEY is not configured.');
+    } else {
       const title = String(book?.title || 'your book').replace(/[<>]/g, '');
       const html = `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#24352a"><h1>Thank you for your purchase.</h1><p>Your payment for <strong>${title}</strong> was confirmed.</p><p>Create or sign in to your Chapter &amp; Co. account using <strong>${order.buyer_email}</strong>. After you verify this email address, your book will appear in your library.</p><p><a href="${site}/account?claim=1" style="background:#263c2d;color:white;padding:14px 20px;text-decoration:none;border-radius:6px">Claim your book</a></p><p>If you already have an account with this email, simply sign in.</p></div>`;
       const emailResponse = await fetch('https://api.resend.com/emails', {

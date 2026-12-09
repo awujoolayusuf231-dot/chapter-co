@@ -3,16 +3,15 @@
 import { useState } from 'react';
 
 type Props = {
-  bookId: string;
   title: string;
   authorName: string;
   canonicalUrl: string;
 };
 
-export function BookShareActions({ bookId, title, authorName, canonicalUrl }: Props) {
+export function BookShareActions({ title, authorName, canonicalUrl }: Props) {
   const [message, setMessage] = useState('');
   const [fallbackUrl, setFallbackUrl] = useState('');
-  const url = `${canonicalUrl}/books/${bookId}`;
+  const url = canonicalUrl;
 
   async function copyLink() {
     try {
@@ -40,6 +39,7 @@ export function BookShareActions({ bookId, title, authorName, canonicalUrl }: Pr
   }
 
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(`${title} by ${authorName} — ${url}`)}`;
+  const facebookUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`;
 
   return (
     <div className="product-share">
@@ -49,6 +49,7 @@ export function BookShareActions({ bookId, title, authorName, canonicalUrl }: Pr
         <button className="button outline" type="button" onClick={shareBook}>Share book ↗</button>
         <button className="button outline" type="button" onClick={copyLink}>Copy link</button>
         <a className="button outline" href={whatsappUrl} target="_blank" rel="noreferrer">WhatsApp ↗</a>
+        <a className="button outline" href={facebookUrl} target="_blank" rel="noreferrer">Facebook ↗</a>
       </div>
       {message && <p className="small-note" role="status">{message}</p>}
       {fallbackUrl && (

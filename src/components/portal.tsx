@@ -7,12 +7,211 @@ import {FUNCTIONS_URL,SUPABASE_PUBLISHABLE_KEY,money} from '@/lib/config';
 type User={id:string;email?:string};
 async function edge(name:string,body:Record<string,unknown>,token?:string){const r=await fetch(`${FUNCTIONS_URL}/${name}`,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_PUBLISHABLE_KEY,...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||'Request failed');return j}
 function useSession(){const [user,setUser]=useState<User|null>(null);const [token,setToken]=useState('');const [ready,setReady]=useState(false);useEffect(()=>{let active=true;let subscription:any;try{const client=createClient();const {data}=client.auth.onAuthStateChange((_e:string,s:any)=>{if(active){setUser(s?.user||null);setToken(s?.access_token||'')}});subscription=data.subscription;(async()=>{try{const code=new URLSearchParams(location.search).get('code');if(code){const {error}=await client.auth.exchangeCodeForSession(code);if(error)throw error;}const {data,error}=await client.auth.getSession();if(error)throw error;if(active){setUser(data.session?.user||null);setToken(data.session?.access_token||'')}}catch(error){console.error('Supabase session initialisation failed:',error);if(active){setUser(null);setToken('')}}finally{if(active)setReady(true)}})();return()=>{active=false;subscription?.unsubscribe()}}catch(error){console.error('Supabase client initialisation failed:',error);setReady(true);return()=>{active=false;subscription?.unsubscribe()}}},[]);return {user,token,ready}}
-export function AccountPortal(){const {user,ready}=useSession();const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [message,setMessage]=useState('');const [error,setError]=useState(false);const [library,setLibrary]=useState<any[]>([]);const [busy,setBusy]=useState(false);const sb=()=>createClient();
-useEffect(()=>{if(!user)return;let ok=true;(async()=>{try{const {data:{session}}=await sb().auth.getSession();if(session?.access_token)await edge('claim-purchases',{},session.access_token);const {data}=await sb().from('purchases').select('id,amount_kobo,paid_at,books(title,author_name,format)').eq('status','paid').order('paid_at',{ascending:false});if(ok)setLibrary(data||[])}catch(e:any){if(ok){setMessage(e.message);setError(true)}}})();return()=>{ok=false}},[user]);
-async function auth(mode:'login'|'signup'){setBusy(true);setMessage('');setError(false);try{const client=sb();if(mode==='signup'){const {error}=await client.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:`${location.origin}/account?confirmed=1`}});if(error)throw error;setMessage('Account created. Check your email and confirm your address before signing in.')}else{const {data,error}=await client.auth.signInWithPassword({email:email.trim(),password});if(error)throw error;if(!data.user.email_confirmed_at){await client.auth.signOut();throw new Error('Please confirm your email before signing in.')}setMessage('Signed in. Your library is loading…')}}catch(e:any){setError(true);setMessage(e.message)}finally{setBusy(false)}}
-async function download(id:string){try{const {data:{session}}=await sb().auth.getSession();const d=await edge('create-download-link',{purchase_id:id},session?.access_token);location.assign(d.url)}catch(e:any){setError(true);setMessage(e.message)}}
-if(!ready)return <div className="portal"><p className="notice">Checking your account…</p></div>;
-return <div className="portal narrow"><span className="eyebrow">YOUR READING SPACE</span>{!user?<section className="portal-card"><h1>Welcome to your library.</h1><p>Use the same email address you entered at checkout. Confirm your email to connect your purchases to your bookshelf.</p><label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required autoComplete="email"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} minLength={8} required autoComplete="current-password"/></label><div className="button-row"><button className="button dark" disabled={busy} onClick={()=>auth('login')}>Sign in</button><button className="button outline" disabled={busy} onClick={()=>auth('signup')}>Create account</button></div>{message&&<p className={error?'form-error':'notice'}>{message}</p>}<p className="small-note">New buyers: create an account with the email used at checkout. Email confirmation is required.</p></section>:<><div className="portal-heading"><div><h1>Your bookshelf.</h1><p>Signed in as {user.email}</p></div><button className="button outline" onClick={()=>sb().auth.signOut()}>Sign out</button></div>{message&&<p className={error?'form-error':'notice'}>{message}</p>}<div className="library-grid">{library.length?library.map(p=><article className="library-card" key={p.id}><span className="eyebrow">PURCHASED BOOK</span><h3>{p.books?.title||'Your book'}</h3><p>by {p.books?.author_name||'Independent author'} · {(p.books?.format||'ebook').toUpperCase()}</p><p>Paid {money(p.amount_kobo)}</p><button className="button dark" onClick={()=>download(p.id)}>Download book ↓</button></article>):<div className="empty-state">Your bookshelf is waiting. Buy a book and claim it with this email to see it here. <Link href="/#collection">Explore the collection ↗</Link></div>}</div></>}</div>}
+type LibraryPurchase = {
+  id: string;
+  amount_kobo: number;
+  paid_at: string | null;
+  books: { title: string; author_name: string; format: string | null }[] | { title: string; author_name: string; format: string | null } | null;
+};
+
+function accountReturnPath() {
+  const next = new URLSearchParams(window.location.search).get('next');
+  return next && next.startsWith('/') && !next.startsWith('//') ? next : '';
+}
+
+export function AccountPortal() {
+  const { user, ready } = useSession();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState(false);
+  const [resendVisible, setResendVisible] = useState(false);
+  const [library, setLibrary] = useState<LibraryPurchase[]>([]);
+  const [busy, setBusy] = useState(false);
+  const sb = () => createClient();
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    void (async () => {
+      try {
+        const client = sb();
+        const { data: { session }, error: sessionError } = await client.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (session?.access_token) await edge('claim-purchases', {}, session.access_token);
+        const { data, error: purchasesError } = await client
+          .from('purchases')
+          .select('id,amount_kobo,paid_at,books(title,author_name,format)')
+          .eq('buyer_id', user.id)
+          .eq('status', 'paid')
+          .order('paid_at', { ascending: false });
+        if (purchasesError) throw purchasesError;
+        if (active) setLibrary((data || []) as LibraryPurchase[]);
+      } catch (cause) {
+        if (!active) return;
+        setMessage(cause instanceof Error ? cause.message : 'Could not load your library.');
+        setError(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  async function authenticate(mode: 'login' | 'signup') {
+    setBusy(true);
+    setMessage('');
+    setError(false);
+    setResendVisible(false);
+    try {
+      const client = sb();
+      if (mode === 'signup') {
+        const { error: signUpError } = await client.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { emailRedirectTo: `${location.origin}/account?confirmed=1` },
+        });
+        if (signUpError) throw signUpError;
+        setMessage('Account created. Check your email and confirm your address before signing in.');
+      } else {
+        const { data, error: signInError } = await client.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (signInError) throw signInError;
+        if (!data.user.email_confirmed_at) {
+          await client.auth.signOut();
+          setResendVisible(true);
+          throw new Error('Please confirm your email before signing in.');
+        }
+        const returnPath = accountReturnPath();
+        if (returnPath) location.assign(returnPath);
+        setMessage('Signed in. Your library is loading…');
+      }
+    } catch (cause) {
+      setError(true);
+      setMessage(cause instanceof Error ? cause.message : 'Could not sign in.');
+      if (cause instanceof Error && cause.message.toLowerCase().includes('confirm')) {
+        setResendVisible(true);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendConfirmation() {
+    setBusy(true);
+    setError(false);
+    setMessage('');
+    try {
+      const { error: resendError } = await sb().auth.resend({
+        type: 'signup',
+        email: email.trim(),
+        options: { emailRedirectTo: `${location.origin}/account?confirmed=1` },
+      });
+      if (resendError) throw resendError;
+      setMessage('A new confirmation email has been sent if the address is registered.');
+    } catch (cause) {
+      setError(true);
+      setMessage(cause instanceof Error ? cause.message : 'Could not resend the confirmation email.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function download(id: string) {
+    try {
+      const { data: { session }, error: sessionError } = await sb().auth.getSession();
+      if (sessionError) throw sessionError;
+      const result = await edge('create-download-link', { purchase_id: id }, session?.access_token);
+      location.assign(result.url);
+    } catch (cause) {
+      setError(true);
+      setMessage(cause instanceof Error ? cause.message : 'Could not create a secure download.');
+    }
+  }
+
+  async function signOut() {
+    const { error: signOutError } = await sb().auth.signOut();
+    if (signOutError) {
+      setError(true);
+      setMessage(signOutError.message);
+    }
+  }
+
+  if (!ready) return <div className="portal"><p className="notice">Checking your account…</p></div>;
+
+  return (
+    <div className="portal narrow">
+      <span className="eyebrow">YOUR READING SPACE</span>
+      {!user ? (
+        <section className="portal-card">
+          <h1>Welcome to your library.</h1>
+          <p>Use the same email address you entered at checkout. Confirm your email to connect your purchases to your bookshelf.</p>
+          <label>
+            Email address
+            <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email" />
+          </label>
+          <label>
+            Password
+            <span className="password-input-wrap">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                minLength={8}
+                required
+                autoComplete="current-password"
+              />
+              <button type="button" className="password-visibility" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword((value) => !value)}>
+                {showPassword ? 'Hide' : 'Show'}
+              </button>
+            </span>
+          </label>
+          <div className="button-row">
+            <button className="button dark" disabled={busy} onClick={() => void authenticate('login')}>Sign in</button>
+            <button className="button outline" disabled={busy} onClick={() => void authenticate('signup')}>Create account</button>
+          </div>
+          <p className="small-note"><Link href="/account/reset-password">Forgot your password?</Link></p>
+          {resendVisible && (
+            <button className="button outline" type="button" disabled={busy || !email.trim()} onClick={() => void resendConfirmation()}>
+              Resend confirmation email
+            </button>
+          )}
+          {message && <p className={error ? 'form-error' : 'notice'} role={error ? 'alert' : 'status'}>{message}</p>}
+          <p className="small-note">New buyers: create an account with the email used at checkout. Email confirmation is required.</p>
+        </section>
+      ) : (
+        <>
+          <div className="portal-heading">
+            <div><h1>Your bookshelf.</h1><p>Signed in as {user.email}</p></div>
+            <button className="button outline" onClick={() => void signOut()}>Sign out</button>
+          </div>
+          <div className="account-shortcuts">
+            <Link href="#profile">Profile settings</Link>
+            <Link href="/account/saved">Saved books</Link>
+            <Link href="/account/recent">Recently viewed</Link>
+          </div>
+          {message && <p className={error ? 'form-error' : 'notice'} role={error ? 'alert' : 'status'}>{message}</p>}
+          <div className="library-grid">
+            {library.length ? library.map((purchase) => (
+              <article className="library-card" key={purchase.id}>
+                <span className="eyebrow">PURCHASED BOOK</span>
+                <h3>{(Array.isArray(purchase.books) ? purchase.books[0]?.title : purchase.books?.title) || 'Your book'}</h3>
+                <p>by {(Array.isArray(purchase.books) ? purchase.books[0]?.author_name : purchase.books?.author_name) || 'Independent author'} · {((Array.isArray(purchase.books) ? purchase.books[0]?.format : purchase.books?.format) || 'ebook').toUpperCase()}</p>
+                <p>Paid {money(purchase.amount_kobo)}</p>
+                <button className="button dark" onClick={() => void download(purchase.id)}>Download book ↓</button>
+              </article>
+            )) : (
+              <div className="empty-state">Your bookshelf is waiting. Buy a book and claim it with this email to see it here. <Link href="/marketplace">Explore the marketplace ↗</Link></div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 export function CheckoutPortal(){const [book,setBook]=useState<any>(null);const [email,setEmail]=useState('');const [message,setMessage]=useState('');const [busy,setBusy]=useState(false);useEffect(()=>{const id=new URLSearchParams(location.search).get('book');if(!id)return;createClient().from('books').select('id,title,author_name,price_kobo,front_cover_path').eq('id',id).eq('status','published').maybeSingle().then(({data})=>setBook(data))},[]);async function pay(){if(!book||!email.includes('@')){setMessage('Enter a valid email address.');return}setBusy(true);setMessage('Creating your secure payment session…');try{const d=await edge('initialize-payment',{book_id:book.id,email:email.trim().toLowerCase()});location.assign(d.authorization_url)}catch(e:any){setMessage(e.message);setBusy(false)}}return <div className="checkout-layout"><section><span className="eyebrow">A GOOD CHOICE, ONE CLICK AWAY</span><h1>Your next chapter is one step away.</h1><p>Buy securely without creating an account. We’ll send a purchase-claim email after payment. Confirm your email to add the book to your library.</p><p className="secure-note">● Secure payment powered by Paystack. Your card details are never stored by Chapter & Co.</p></section><section className="checkout-card"><h2>Order summary</h2>{book?<div className="order-summary"><div className="summary-cover">c.</div><div><h3>{book.title}</h3><p>by {book.author_name}</p><strong>{money(book.price_kobo)}</strong></div></div>:<p>Loading book details… If no book appears, return to the store and choose a published title.</p>}<label>Email address for delivery<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" required/></label><button className="button dark full" disabled={!book||busy} onClick={pay}>{busy?'Connecting securely…':'Continue to Paystack ↗'}</button>{message&&<p className="form-error">{message}</p>}<p className="small-note">By continuing, you agree to receive purchase and account emails from Chapter & Co.</p></section></div>}
 export function SellerApply(){const {user,token,ready}=useSession();const [form,setForm]=useState({legal_name:'',display_name:'',category:'',bio:'',website_url:'',social_url:''});const [message,setMessage]=useState('');const [busy,setBusy]=useState(false);async function submit(e:FormEvent){e.preventDefault();setBusy(true);try{const d=await edge('seller-portal',{action:'apply',application:form},token);setMessage(d.message||'Application submitted.')}catch(e:any){setMessage(e.message)}finally{setBusy(false)}}return <div className="portal narrow"><span className="eyebrow">INDEPENDENT AUTHORS WELCOME</span><section className="portal-card"><h1>Put your words to work in the world.</h1><p>Apply to become a Chapter & Co. seller. Approved sellers pay ₦1,500 monthly and receive 90% of each completed ebook sale.</p><div className="steps"><div><b>01</b><strong>Apply</strong><span>Tell us about your writing and author brand.</span></div><div><b>02</b><strong>Get approved</strong><span>Our team reviews your application.</span></div><div><b>03</b><strong>Publish</strong><span>Subscribe and submit PDF or EPUB books with both covers.</span></div></div>{!ready?<p>Checking sign-in…</p>:!user?<p className="notice">Please <Link href="/account">sign in or create an account</Link> before applying.</p>:<form onSubmit={submit} className="form-grid"><label>Legal name<input required minLength={2} value={form.legal_name} onChange={e=>setForm({...form,legal_name:e.target.value})}/></label><label>Author / business name<input required minLength={2} value={form.display_name} onChange={e=>setForm({...form,display_name:e.target.value})}/></label><label>Primary category<select required value={form.category} onChange={e=>setForm({...form,category:e.target.value})}><option value="">Choose a category</option>{['Business','Career','Education','Fiction','Health & wellbeing','Money','Personal growth','Religion & spirituality','Technology','Other'].map(x=><option key={x}>{x}</option>)}</select></label><label>Website (optional)<input type="url" value={form.website_url} onChange={e=>setForm({...form,website_url:e.target.value})}/></label><label>Social profile (optional)<input value={form.social_url} onChange={e=>setForm({...form,social_url:e.target.value})}/></label><label className="wide">Your author bio (at least 30 characters)<textarea required minLength={30} value={form.bio} onChange={e=>setForm({...form,bio:e.target.value})}/></label><button className="button dark wide" disabled={busy}>{busy?'Submitting…':'Submit application ↗'}</button>{message&&<p className="notice wide">{message}</p>}</form>}</section></div>}
 export function SellerDashboard(){const {user,token,ready}=useSession();const [data,setData]=useState<any>(null);const [message,setMessage]=useState('');const [busy,setBusy]=useState(false);const [upload,setUpload]=useState<any>({});const [payout,setPayout]=useState({amount:'',bank_name:'',account_name:'',account_number:''});const sb=()=>createClient();async function refresh(){if(!token)return;try{const d=await edge('seller-portal',{action:'dashboard'},token);setData(d)}catch(e:any){setMessage(e.message)}}useEffect(()=>{if(token)refresh()},[token]);

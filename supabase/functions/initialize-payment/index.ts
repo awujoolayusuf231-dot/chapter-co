@@ -19,7 +19,7 @@ Deno.serve(async(req)=>{
   const settlementMode=seller?.paystack_subaccount_code?'paystack_subaccount':'manual';
   const {error:settlementError}=await admin.from('purchases').update({seller_settlement_mode:settlementMode}).eq('id',purchase.id);
   if(settlementError)return reply({error:'Could not prepare seller settlement.'},500);
-  const origin=req.headers.get('origin');const callback=(origin||Deno.env.get('SITE_URL')||'https://chapterandco.vercel.app')+'/payment/success';
+  const origin=req.headers.get('origin');const callback=(origin||Deno.env.get('SITE_URL')||'https://chapternco.vercel.app')+'/payment/success';
   const paystackBody:Record<string,unknown>={email,amount,currency:book.currency||'NGN',reference,callback_url:callback,metadata:{purchase_id:purchase.id,book_id:book.id,platform_fee_kobo:platformFee,seller_net_kobo:sellerNet}};
   if(seller?.paystack_subaccount_code){paystackBody.subaccount=seller.paystack_subaccount_code;paystackBody.transaction_charge=platformFee;paystackBody.bearer='account';}
   const init=await fetch('https://api.paystack.co/transaction/initialize',{method:'POST',headers:{Authorization:'Bearer '+paystackKey,'Content-Type':'application/json'},body:JSON.stringify(paystackBody)});

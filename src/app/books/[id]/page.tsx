@@ -1,55 +1,64 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
 import { money } from '@/lib/config';
 import { BookShareActions } from '@/components/book-share-actions';
-
-type Book = {
-  id: string; title: string; author_name: string; category: string;
-  description: string; price_kobo: number; format: string;
-  front_cover_path: string | null; status: string;
-};
-
-async function getBook(id: string): Promise<Book | null> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('books')
-    .select('id,title,author_name,category,description,price_kobo,format,front_cover_path,status')
-    .eq('id', id)
-    .eq('status', 'published')
-    .maybeSingle();
-  if (error || !data) return null;
-  return data as Book;
-}
-
-function siteUrl() { return (process.env.NEXT_PUBLIC_SITE_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://chapterandco.vercel.app')).replace(/\/$/, ''); }
-function coverUrl(path: string | null) {
-  if (!path) return null;
-  const base = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://kbzsucjbzahmzjuhusgy.supabase.co';
-  return `${base}/storage/v1/object/public/book-covers/${path.split('/').map(encodeURIComponent).join('/')}`;
-}
+import { BookOwnership } from '@/components/book-ownership';
+import { BookReadingTracker } from '@/components/book-reading-tracker';
+import { BookReviews } from '@/components/book-reviews';
+import { SavedBookButton } from '@/components/saved-book-button';
+import {
+  absoluteSiteUrl,
+  bookSocialDescription,
+  getPublishedBook,
+  publicCoverUrl,
+} from '@/lib/social-metadata';
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const book = await getBook(id);
-  if (!book) return { title: 'Book not found | Chapter & Co.' };
-  const description = (book.description || `Discover ${book.title} by ${book.author_name} at Chapter & Co.`).slice(0, 160);
-  const image = coverUrl(book.front_cover_path);
+  const book = await getPublishedBook(id);
+  if (!book) return { title: 'Book not found', description: 'This Chapter & Co. book is unavailable.' };
+
+  const description = bookSocialDescription(book);
+  const canonicalUrl = absoluteSiteUrl(`/books/${encodeURIComponent(book.id)}`);
+  const socialImageUrl = absoluteSiteUrl(`/api/social/books/${encodeURIComponent(book.id)}`);
+
   return {
-    title: `${book.title} by ${book.author_name} | Chapter & Co.`,
+    title: book.title,
     description,
-    openGraph: { title: book.title, description, type: 'book', siteName: 'Chapter & Co.', ...(image ? { images: [{ url: image, alt: `Cover of ${book.title}` }] } : {}) },
-    twitter: { card: 'summary_large_image', title: book.title, description, ...(image ? { images: [image] } : {}) }
+    alternates: { canonical: canonicalUrl },
+    openGraph: {
+      title: book.title,
+      description,
+      siteName: 'Chapter & Co.',
+      type: 'book',
+      url: canonicalUrl,
+      authors: [book.author_name],
+      images: [{
+        url: socialImageUrl,
+        width: 1200,
+        height: 630,
+        alt: `Cover of ${book.title} by ${book.author_name}`,
+      }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: book.title,
+      description,
+      images: [socialImageUrl],
+    },
   };
 }
 
 export default async function BookPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const book = await getBook(id);
+  const book = await getPublishedBook(id);
   if (!book) notFound();
-  const image = coverUrl(book.front_cover_path);
+  const image = publicCoverUrl(book.front_cover_path);
+  const canonicalUrl = absoluteSiteUrl(`/books/${encodeURIComponent(book.id)}`);
+
   return <main className="product-page">
+    <BookReadingTracker bookId={book.id} />
     <div className="product-breadcrumb"><Link href="/">Home</Link> / <span>{book.category || 'Books'}</span> / {book.title}</div>
     <div className="product-layout">
       <div className="product-image">
@@ -62,15 +71,18 @@ export default async function BookPage({ params }: { params: Promise<{ id: strin
         <p className="product-price">{money(book.price_kobo)}</p>
         <p className="product-format">{String(book.format || 'ebook').toUpperCase()} · DIGITAL BOOK</p>
         <div className="product-description">{book.description}</div>
-        <Link className="button dark product-buy" href={`/checkout?book=${book.id}`}>Buy this book securely ↗</Link>
+        <div className="product-actions">
+          <BookOwnership bookId={book.id} />
+          <SavedBookButton bookId={book.id} title={book.title} />
+        </div>
         <p className="small-note">Secure checkout with Paystack. You can purchase without creating an account.</p>
         <BookShareActions
-          bookId={book.id}
           title={book.title}
           authorName={book.author_name}
-          canonicalUrl={siteUrl()}
+          canonicalUrl={canonicalUrl}
         />
       </section>
     </div>
+    <BookReviews bookId={book.id} />
   </main>;
 }

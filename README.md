@@ -30,7 +30,7 @@ Business rules retained: 10% platform fee / 90% seller share; seller subscriptio
 
 1. Install Node.js 22 LTS or later and npm.
 2. Copy `.env.example` to `.env.local`.
-3. Set `NEXT_PUBLIC_SITE_URL` to the existing Chapter & Co. domain. The previous payment-function fallback references `https://chapterandco.com`; confirm that is still the active domain before cutover. The Supabase URL and public publishable key already have safe public defaults in `src/lib/config.ts`; you can still override them in `.env.local`.
+3. Set `NEXT_PUBLIC_SITE_URL` to `https://chapternco.vercel.app`. Set `NEXT_PUBLIC_ONESIGNAL_APP_ID` to the public OneSignal App ID; `NEXT_PUBLIC_ONESIGNAL_SAFARI_WEB_ID` is only needed for a legacy Safari certificate setup. The Supabase URL and public publishable key already have safe public defaults in `src/lib/config.ts`; you can still override them in `.env.local`.
 4. Run:
 
    ```bash
@@ -66,11 +66,16 @@ This migration package does not change DNS, the current Vercel project, or the l
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
    - `NEXT_PUBLIC_SITE_URL` (the deployed site origin, with no trailing slash)
+   - `NEXT_PUBLIC_ONESIGNAL_APP_ID`
+   - `NEXT_PUBLIC_ONESIGNAL_SAFARI_WEB_ID` (only for legacy Safari certificate setups)
 3. Add the existing domain to the Vercel project after confirming a preview deployment works.
-4. Update Supabase Auth URL Configuration with the deployed domain and redirect URL `https://YOUR-DOMAIN/account`.
-5. Update the Supabase Edge Function `SITE_URL` secret to the deployed domain.
-6. Apply `supabase/migrations/20261208190000_seller_subscription_enforcement.sql` to the existing Supabase project before deploying the updated Edge Functions. It installs atomic seller-application review, subscription columns used for webhook idempotency, and the book-row upload guard.
-7. Configure the `book-covers` and `ebooks-private` upload policies in Supabase Storage as described below. Keep the existing public cover read policy.
+4. Update Supabase Auth URL Configuration with the production Site URL `https://chapternco.vercel.app` and allow these redirects:
+   - `https://chapternco.vercel.app/account`
+   - `https://chapternco.vercel.app/account/reset-password`
+   - Add your local development URL only while testing locally.
+5. Update the Supabase Edge Function `SITE_URL` secret to `https://chapternco.vercel.app` (no trailing slash). This is a manual secret change; do not put it in browser code.
+6. Apply `supabase/migrations/20261208190000_seller_subscription_enforcement.sql` and `supabase/migrations/20261209100000_secure_marketplace_reviews.sql` to the existing Supabase project before deploying updated functions. The new review migration adds security-definer RPCs that verify paid-purchase ownership, expose only approved public reviews, and restrict moderation to admins.
+7. Configure the `book-covers` and `ebooks-private` upload policies in Supabase Storage as described below. Keep the existing public cover read policy. Check whether a public `avatars` bucket already exists; if not, create it and add the user-folder upload policies described below.
 8. Deploy the updated `seller-portal` and `paystack-webhook` Edge Functions. The seller-portal function uses the migration RPC for approval, allows approved sellers to open the dashboard without an active subscription, verifies a pending Paystack transaction before allowing a retry, and provides secure bank-list, account-resolution, and payout-request actions. The webhook verifies and records subscription payments idempotently.
 9. Keep the existing Paystack webhook URL pointed at the same `paystack-webhook` function. No Paystack dashboard URL change is required if it already targets this function.
 10. Run the end-to-end checklist below in Paystack test mode before switching live traffic.
@@ -124,12 +129,45 @@ Keep the existing `SUPABASE_URL`, service-role secret, `PAYSTACK_SECRET_KEY`, `S
 
 ## Public product pages and seller promotion
 
-Every published ebook has a public product URL at `/books/<book-id>`. The page displays its cover, title, author, description, format and price, and links directly to checkout. It is public and does not require a buyer account. It includes Open Graph and Twitter metadata with the book cover and description so that links can generate previews when shared in social posts and ads.
+Every published ebook has a public product URL at `/books/<book-id>`. The page displays its cover, title, author, description, format and price, and links directly to checkout. It is public and does not require a buyer account. It includes canonical Open Graph and Twitter metadata with a branded 1200×630 preview generated from that book's public cover and description.
 
 Sellers see share controls for each published book in `/seller`: copy the public link or open a WhatsApp share. Use the copied `/books/<book-id>` URL in Facebook/Instagram campaigns, WhatsApp broadcasts, newsletters and other ads. Draft, pending-review and rejected books do not get public product pages.
+
+## Buyer accounts, saved books, and verified reviews
+
+The account menu links to the buyer library, profile settings, saved books (`/account/saved`) and recently viewed books (`/account/recent`). Saved/recent records are queried with the signed-in Supabase client and depend on the existing per-user RLS policies. Only published books are shown in those lists. The profile editor uses `profiles.display_name` and `profiles.avatar_path`; avatar files are stored under the signed-in user's UUID in a public `avatars` bucket.
+
+Review submission is available only to a confirmed account that owns a paid purchase. Apply `20261209100000_secure_marketplace_reviews.sql` before enabling reviews. It removes direct browser table privileges and exposes narrowly scoped RPCs for buyer submission, the buyer's own review status, published approved reviews, and admin moderation. Review writes are pending until an administrator approves them in `/admin`. The functions do not alter payment, download, or seller subscription flows.
+
+In Supabase Storage, create the `avatars` bucket as public only if it does not already exist. In **Storage → Policies**, allow authenticated users to insert only objects whose first folder is their own UUID:
+
+```sql
+bucket_id = 'avatars'
+and (storage.foldername(name))[1] = auth.uid()::text
+```
+
+The profile editor uploads new uniquely named files and does not need client-side update/delete privileges. Public reads should be enabled only for the public avatars bucket; keep private ebooks in `ebooks-private`.
+
+Password recovery uses `/account/reset-password`. Add that redirect to Supabase Auth URL Configuration. Email HTML templates are provided in [supabase/email-templates/confirm-signup.html](./supabase/email-templates/confirm-signup.html), [supabase/email-templates/reset-password.html](./supabase/email-templates/reset-password.html), and [supabase/email-templates/change-email.html](./supabase/email-templates/change-email.html). Copy each template into its matching Supabase Auth email template and confirm the redirect allowlist. Templates are not active until saved in the Supabase Dashboard.
+
+The homepage keeps its existing content and adds scroll-reveal effects to the four category cards and editorial book, plus gentle motion on the existing three CSS book mockups. All effects respect `prefers-reduced-motion`.
 
 ## Seller subscription return and upload gating
 
 The Paystack subscription callback returns to `/seller?subscription=return`. The seller dashboard refreshes the subscription state while the verified Paystack webhook records payment. If confirmation is delayed, the seller can refresh the payment status; the server verifies the stored Paystack reference and keeps uploads locked until the webhook activates a valid subscription. A new charge is blocked while Paystack reports the previous attempt as pending or successful, and retry is offered only after Paystack reports failure, abandonment, reversal, or that the reference was not found. The upload form remains disabled until the subscription row is `active` and its `current_period_end` is still in the future. A browser redirect by itself does not grant upload access. The database RLS/storage rules remain the final enforcement layer.
 
 Payout requests load Nigerian banks and resolve account numbers through the existing `seller-portal` Edge Function. The browser sends the selected `bank_code` and Paystack-resolved account name, but the Edge Function resolves the account again and verifies the bank and account name before inserting the existing payout fields. No database migration is needed for this verification flow; deploy the updated `seller-portal` function.
+
+## PWA, offline use, and email
+
+The app includes an installable web manifest and a service worker that shows a small offline page when navigation fails. Authenticated pages, checkout, Supabase responses, and payment data are not cached. Serve the deployed app over HTTPS for mobile installation. On iOS, use Safari's **Share → Add to Home Screen**; supported Chromium browsers offer their own install option.
+
+Purchase confirmation emails are sent by the `paystack-webhook` Edge Function through Resend. Configure `RESEND_API_KEY`, `EMAIL_FROM`, and `SITE_URL` in Supabase Edge Function Secrets, and verify the sender domain/address in Resend before sending. If `RESEND_API_KEY` is missing, the webhook records the payment but logs that the confirmation email was skipped. Email delivery errors are visible in the function logs. Never put Resend or payment secrets in browser or Vercel public variables.
+
+## Web push and in-app notifications
+
+The root layout initializes the OneSignal Web SDK once, without requesting permission on page load. Signed-in Supabase users are associated through their UUID as the OneSignal External ID and logged out of OneSignal when they sign out. Users enable or disable browser push from the signed-in account page.
+
+The existing offline PWA worker owns `/`. OneSignal therefore uses its own worker at `public/push/onesignal/OneSignalSDKWorker.js` with the matching `/push/onesignal/` scope; keep these scopes separate. In OneSignal, configure the exact production site origin and the **Custom Code** integration. The in-app bell reads only the signed-in user's existing `public.notifications` rows, listens for Realtime inserts, and updates `read_at` through the existing RLS policies. The browser never inserts notifications or changes their recipient.
+
+Push delivery must remain server-side. Configure any OneSignal REST API key only in Supabase Edge Function Secrets (never in `.env.local`, Vercel public variables, or browser code), and ensure the existing backend notification producers target the OneSignal External ID matching `notifications.user_id`.

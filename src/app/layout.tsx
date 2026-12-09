@@ -1,7 +1,70 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import './globals.css';
 import { SiteHeader } from '@/components/site-header';
 import { Footer } from '@/components/footer';
-export const metadata: Metadata = {title:{default:'Chapter & Co. — Books for becoming',template:'%s | Chapter & Co.'},description:'Thoughtful digital books for clearer minds, braver choices and a life that feels more like yours.',metadataBase:new URL(process.env.NEXT_PUBLIC_SITE_URL||'https://chapterandco.com')};
-export default function RootLayout({children}:{children:ReactNode}){return <html lang="en"><body><SiteHeader/><main>{children}</main><Footer/></body></html>}
+import { PwaServiceWorker } from '@/components/pwa-service-worker';
+import { OneSignalProvider } from '@/components/onesignal-provider';
+import { InAppNotificationsProvider } from '@/components/in-app-notifications';
+import { SavedBooksProvider } from '@/components/saved-books-provider';
+import { SITE_ORIGIN } from '@/lib/social-metadata';
+
+export const metadata: Metadata = {
+  title: {
+    default: 'Chapter & Co. — Books for becoming',
+    template: '%s | Chapter & Co.',
+  },
+  description: 'Thoughtful digital books for clearer minds, braver choices and a life that feels more like yours.',
+  metadataBase: new URL(SITE_ORIGIN),
+  applicationName: 'Chapter & Co.',
+  alternates: { canonical: '/' },
+  openGraph: {
+    title: 'Chapter & Co. — Books for becoming',
+    description: 'Thoughtful digital books for clearer minds, braver choices and a life that feels more like yours.',
+    siteName: 'Chapter & Co.',
+    type: 'website',
+    url: SITE_ORIGIN,
+    images: [{
+      url: '/api/social/default',
+      width: 1200,
+      height: 630,
+      alt: 'Chapter & Co. — Books for becoming',
+    }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Chapter & Co. — Books for becoming',
+    description: 'Thoughtful digital books for clearer minds, braver choices and a life that feels more like yours.',
+    images: ['/api/social/default'],
+  },
+  appleWebApp: {
+    capable: true,
+    title: 'Chapter & Co.',
+    statusBarStyle: 'default',
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: '#a51f2b',
+  width: 'device-width',
+  initialScale: 1,
+};
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        <OneSignalProvider>
+          <SavedBooksProvider>
+            <InAppNotificationsProvider>
+              <PwaServiceWorker />
+              <SiteHeader />
+              <main>{children}</main>
+              <Footer />
+            </InAppNotificationsProvider>
+          </SavedBooksProvider>
+        </OneSignalProvider>
+      </body>
+    </html>
+  );
+}

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { money } from '@/lib/config';
+import { SavedBookButton } from '@/components/saved-book-button';
 
 type Book = {
   id: string;
@@ -178,6 +179,7 @@ export function Marketplace({ initialCategory }: { initialCategory?: string }) {
                   <strong>{money(book.price_kobo)}</strong>
                   <Link className="add-btn" href={`/books/${book.id}`} aria-label={`View ${book.title}`}>+</Link>
                 </div>
+                <div className="book-save-row"><SavedBookButton bookId={book.id} title={book.title} /></div>
               </div>
             </article>
           ))}

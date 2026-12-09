@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const PROJECT_REF = 'kbzsucjbzahmzjuhusgy';
 function corsHeaders(req: Request) {
   const origin = req.headers.get('origin') || '';
-  const site = Deno.env.get('SITE_URL') || 'https://chapterandco.com';
+  const site = Deno.env.get('SITE_URL') || 'https://chapternco.vercel.app';
   const allowed = origin === site || /^http:\/\/localhost(:\d+)?$/.test(origin) || /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin);
   return { 'Access-Control-Allow-Origin': allowed ? origin : site, 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Vary': 'Origin', 'Content-Type': 'application/json' };
 }

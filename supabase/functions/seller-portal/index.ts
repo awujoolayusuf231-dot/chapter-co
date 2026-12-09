@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 function corsFor(req: Request) {
   const origin = req.headers.get('origin') || '';
-  const site = Deno.env.get('SITE_URL') || 'https://chapterandco.com';
+  const site = Deno.env.get('SITE_URL') || 'https://chapternco.vercel.app';
   const allowed =
     origin === site ||
     /^http:\/\/localhost(:\d+)?$/.test(origin) ||
@@ -285,7 +285,7 @@ Deno.serve(async (req) => {
       const site =
         req.headers.get('origin') ||
         Deno.env.get('SITE_URL') ||
-        'https://chapterandco.vercel.app';
+        'https://chapternco.vercel.app';
       const transaction = await paystack('/transaction/initialize', {
         email: user.email,
         amount: 150000,
