@@ -10,13 +10,17 @@ export function MarketplaceReviewForm({
   purchaseId,
   reviewerRole,
   onSubmitted,
+  submitLabel,
+  onCancel,
 }: {
   purchaseId: string;
   reviewerRole: ReviewerRole;
   onSubmitted: () => void;
+  submitLabel?: string;
+  onCancel?: () => void;
 }) {
   const client = useMemo(() => createClient(), []);
-  const [rating, setRating] = useState('5');
+  const [rating, setRating] = useState(5);
   const [reviewText, setReviewText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -24,7 +28,7 @@ export function MarketplaceReviewForm({
   async function submitReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmedReview = reviewText.trim();
-    const numericRating = Number(rating);
+    const numericRating = rating;
     if (!Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5) {
       setError('Choose a rating from 1 to 5 stars.');
       return;
@@ -60,12 +64,26 @@ export function MarketplaceReviewForm({
   return (
     <form className="review-form" onSubmit={submitReview}>
       <h3>{reviewerRole === 'buyer' ? 'Review the seller' : 'Review the buyer'}</h3>
-      <label>
-        Rating
-        <select value={rating} onChange={(event) => setRating(event.target.value)} required>
-          {[5, 4, 3, 2, 1].map((value) => <option key={value} value={value}>{value} / 5</option>)}
-        </select>
-      </label>
+      <fieldset className="review-rating-selector">
+        <legend>Rating</legend>
+        <div className="review-rating-stars">
+          {[1, 2, 3, 4, 5].map((value) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name={`review-rating-${purchaseId}`}
+                value={value}
+                checked={rating === value}
+                onChange={() => setRating(value)}
+                required
+              />
+              <span aria-hidden="true" className={value <= rating ? 'is-selected' : ''}>★</span>
+              <span className="visually-hidden">{value} {value === 1 ? 'star' : 'stars'}</span>
+            </label>
+          ))}
+        </div>
+        <span className="review-rating-value">{rating} / 5</span>
+      </fieldset>
       <label>
         Your review
         <textarea
@@ -77,9 +95,16 @@ export function MarketplaceReviewForm({
         />
       </label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <button className="button dark" type="submit" disabled={submitting}>
-        {submitting ? 'Submitting…' : 'Submit verified review'}
-      </button>
+      <div className="review-form-actions">
+        <button className="button dark" type="submit" disabled={submitting}>
+          {submitting ? 'Submitting…' : submitLabel || 'Submit verified review'}
+        </button>
+        {onCancel && (
+          <button className="button outline" type="button" onClick={onCancel} disabled={submitting}>
+            Cancel
+          </button>
+        )}
+      </div>
     </form>
   );
 }

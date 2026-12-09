@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { FUNCTIONS_URL, SUPABASE_PUBLISHABLE_KEY, money } from '@/lib/config';
+import { MarketplaceReviewForm } from '@/components/marketplace-review-form';
 
 type User = { id: string; email?: string | null };
 type SessionState = { user: User; token: string } | null;
@@ -23,17 +24,23 @@ type Subscription = {
   status: string;
   current_period_end: string | null;
 } | null;
+type SellerSale = {
+  id: string;
+  buyer_id: string | null;
+  amount_kobo: number;
+  seller_net_kobo: number;
+  paid_at: string;
+  books: { title: string } | null;
+};
+type SellerReviewStatus = {
+  status: string;
+  error?: string;
+};
 type SellerData = {
   books: SellerBook[];
   subscription: Subscription;
   subscription_active?: boolean;
-  sales?: Array<{
-    id: string;
-    amount_kobo: number;
-    seller_net_kobo: number;
-    paid_at: string;
-    books: { title: string } | null;
-  }>;
+  sales?: SellerSale[];
   earned_kobo: number;
   auto_settled_kobo: number;
   available_kobo: number;
@@ -243,6 +250,8 @@ export function SellerDashboard() {
   const { session, ready } = usePortalSession();
   const [data, setData] = useState<SellerData | null>(null);
   const [message, setMessage] = useState<PortalMessage>(null);
+  const [saleReviewStatuses, setSaleReviewStatuses] = useState<Record<string, SellerReviewStatus>>({});
+  const [saleReviewTarget, setSaleReviewTarget] = useState<SellerSale | null>(null);
   const [loading, setLoading] = useState(true);
   const [subscribing, setSubscribing] = useState(false);
   const [upload, setUpload] = useState<{ front?: File; back?: File; ebook?: File }>({});
@@ -259,6 +268,74 @@ export function SellerDashboard() {
   const [verifiedAccount, setVerifiedAccount] = useState<VerifiedBankAccount | null>(null);
   const [accountConfirmed, setAccountConfirmed] = useState(false);
   const [accountVerificationError, setAccountVerificationError] = useState('');
+  const reviewDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = reviewDialogRef.current;
+    if (saleReviewTarget && dialog && !dialog.open) dialog.showModal();
+  }, [saleReviewTarget]);
+
+  useEffect(() => {
+    if (!session || !data?.sales) return;
+    let active = true;
+    const eligibleSales = data.sales.filter(
+      (sale) => !!sale.buyer_id && sale.buyer_id !== session.user.id,
+    );
+    const client = createClient();
+    void Promise.all(eligibleSales.map(async (sale) => {
+      try {
+        const { data: status, error: statusError } = await client.rpc(
+          'chapter_co_purchase_review_status',
+          { p_purchase_id: sale.id },
+        );
+        if (statusError) throw statusError;
+        return [sale.id, { status: String(status || 'not_submitted') }] as const;
+      } catch (cause) {
+        return [
+          sale.id,
+          {
+            status: 'error',
+            error: cause instanceof Error ? cause.message : 'Could not check review status.',
+          },
+        ] as const;
+      }
+    })).then((entries) => {
+      if (!active) return;
+      setSaleReviewStatuses((current) => ({
+        ...current,
+        ...Object.fromEntries(entries),
+      }));
+    });
+    return () => {
+      active = false;
+    };
+  }, [data?.sales, session]);
+
+  async function refreshSaleReviewStatus(sale: SellerSale) {
+    const client = createClient();
+    try {
+      const { data: status, error: statusError } = await client.rpc(
+        'chapter_co_purchase_review_status',
+        { p_purchase_id: sale.id },
+      );
+      if (statusError) throw statusError;
+      setSaleReviewStatuses((current) => ({
+        ...current,
+        [sale.id]: { status: String(status || 'not_submitted') },
+      }));
+      setMessage({ text: 'Review submitted. Your status has been updated.', error: false });
+    } catch (cause) {
+      const error = cause instanceof Error ? cause.message : 'Could not refresh review status.';
+      setSaleReviewStatuses((current) => ({
+        ...current,
+        [sale.id]: {
+          status: 'error',
+          error,
+        },
+      }));
+      setMessage({ text: `Review submitted, but status could not be refreshed: ${error}`, error: true });
+    }
+  }
 
   useEffect(() => {
     if (!session) return;
@@ -736,12 +813,33 @@ export function SellerDashboard() {
           <section id="sales" className="portal-card dashboard-anchor">
             <h2>Sales</h2>
             {sales.length ? sales.map((sale) => (
-              <div className="list-row" key={sale.id}>
-                <span>
+              <div className="list-row seller-sale-row" key={sale.id}>
+                <span className="seller-sale-detail">
                   {sale.books?.title || 'Book sale'}
                   <small>{sale.paid_at ? new Date(sale.paid_at).toLocaleDateString('en-NG') : 'Paid sale'}</small>
                 </span>
-                <strong>{money(sale.amount_kobo)}</strong>
+                <div className="seller-sale-actions">
+                  <strong>{money(sale.amount_kobo)}</strong>
+                  {!sale.buyer_id ? (
+                    <span className="small-note" role="status">Buyer review unavailable.</span>
+                  ) : sale.buyer_id === session.user.id ? null : !saleReviewStatuses[sale.id] ? (
+                    <span className="small-note" role="status">Checking review status…</span>
+                  ) : saleReviewStatuses[sale.id].status === 'not_submitted' ? (
+                    <button
+                      type="button"
+                      className="button outline seller-rate-buyer"
+                      onClick={() => setSaleReviewTarget(sale)}
+                    >
+                      Rate Buyer
+                    </button>
+                  ) : saleReviewStatuses[sale.id].status === 'error' ? (
+                    <span className="seller-review-status-error" role="alert">
+                      {saleReviewStatuses[sale.id].error || 'Could not check review status.'}
+                    </span>
+                  ) : (
+                    <span className="seller-review-submitted" role="status">Review submitted</span>
+                  )}
+                </div>
               </div>
             )) : <p>No completed sales yet. Your sales will appear here after buyer payments are confirmed.</p>}
           </section>
@@ -850,6 +948,47 @@ export function SellerDashboard() {
             <p>Category: <strong>{data.application?.category || 'Not provided'}</strong></p>
           </section>
         </>
+      )}
+      {saleReviewTarget && (
+        <dialog
+          ref={reviewDialogRef}
+          className="seller-review-dialog"
+          aria-labelledby="seller-review-dialog-title"
+          onClose={() => setSaleReviewTarget(null)}
+        >
+          <div className="seller-review-dialog-heading">
+            <div>
+              <span className="eyebrow">VERIFIED PAID PURCHASE</span>
+              <h2 id="seller-review-dialog-title">Rate Buyer</h2>
+              <p>{saleReviewTarget.books?.title || 'Book purchase'}</p>
+            </div>
+            <button
+              type="button"
+              className="seller-review-dialog-close"
+              aria-label="Close review form"
+              onClick={() => reviewDialogRef.current?.close()}
+            >
+              ×
+            </button>
+          </div>
+          <MarketplaceReviewForm
+            purchaseId={saleReviewTarget.id}
+            reviewerRole="seller"
+            submitLabel="Submit Review"
+            onCancel={() => reviewDialogRef.current?.close()}
+            onSubmitted={() => {
+              const sale = saleReviewTarget;
+              reviewDialogRef.current?.close();
+              setSaleReviewTarget(null);
+              setSaleReviewStatuses((current) => ({
+                ...current,
+                [sale.id]: { status: 'pending' },
+              }));
+              setMessage({ text: 'Review submitted. Refreshing review status…', error: false });
+              void refreshSaleReviewStatus(sale);
+            }}
+          />
+        </dialog>
       )}
     </div>
   );

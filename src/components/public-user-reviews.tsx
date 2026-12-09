@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 
 type UserReview = {
@@ -11,7 +11,73 @@ type UserReview = {
   review_text: string;
   created_at: string;
   book_title: string | null;
+  reviewer_avatar_path: string | null;
 };
+
+function reviewerInitials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join('') || 'C';
+}
+
+function ReviewerAvatar({ name, imageUrl }: { name: string; imageUrl: string }) {
+  const [failed, setFailed] = useState(false);
+
+  if (!imageUrl || failed) {
+    return <span className="reviewer-avatar reviewer-avatar-fallback" aria-hidden="true">{reviewerInitials(name)}</span>;
+  }
+
+  return (
+    <img
+      className="reviewer-avatar"
+      src={imageUrl}
+      alt={`${name} profile picture`}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+function ExpandableReviewText({ text, reviewId }: { text: string; reviewId: string }) {
+  const textRef = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+
+  useEffect(() => {
+    const element = textRef.current;
+    if (!element || expanded) return;
+    const measure = () => setCanExpand(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [expanded, text]);
+
+  return (
+    <div className="public-review-text-wrap">
+      <div
+        ref={textRef}
+        className={`public-review-text${expanded ? ' is-expanded' : ' is-collapsed'}`}
+        id={`review-text-${reviewId}`}
+      >
+        {text}
+      </div>
+      {canExpand && (
+        <button
+          className="review-expand-control"
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={`review-text-${reviewId}`}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? 'See less' : 'See more'}
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function PublicUserReviews({
   revieweeId,
@@ -72,23 +138,32 @@ export function PublicUserReviews({
       )}
       {!!reviews.length && (
         <div className="public-review-list">
-          {reviews.map((review) => (
-            <article className="public-review-card" key={review.review_id}>
-              <div className="public-review-card-heading">
-                <div>
-                  <strong>{review.reviewer_name || 'Chapter & Co. member'}</strong>
-                  <span>{review.reviewer_role === 'seller' ? 'Seller Review' : 'Buyer Review'}</span>
+          {reviews.map((review) => {
+            const reviewerName = review.reviewer_name?.trim() || 'Chapter & Co. member';
+            const rating = Math.max(0, Math.min(5, review.rating));
+            const avatarUrl = review.reviewer_avatar_path
+              ? client.storage.from('avatars').getPublicUrl(review.reviewer_avatar_path).data.publicUrl
+              : '';
+            return (
+              <article className="public-review-card" key={review.review_id}>
+                <div className="public-review-card-heading">
+                  <div className="public-review-reviewer">
+                    <ReviewerAvatar name={reviewerName} imageUrl={avatarUrl} />
+                    <div className="public-review-reviewer-copy">
+                      <strong>{reviewerName}</strong>
+                      <span>{review.reviewer_role === 'seller' ? 'Seller review' : 'Buyer review'}</span>
+                    </div>
+                  </div>
+                  <p className="review-stars" aria-label={`${rating} out of 5 stars`}>
+                    {'★'.repeat(rating)}<span>{'☆'.repeat(5 - rating)}</span>
+                  </p>
                 </div>
-                <p className="review-stars" aria-label={`${review.rating} out of 5 stars`}>
-                  {'★'.repeat(Math.max(0, Math.min(5, review.rating)))}
-                  <span>{'☆'.repeat(5 - Math.max(0, Math.min(5, review.rating)))}</span>
-                </p>
-              </div>
-              <p>{review.review_text}</p>
-              {review.book_title && <p className="public-review-book">About: {review.book_title}</p>}
-              <time dateTime={review.created_at}>{new Date(review.created_at).toLocaleDateString('en-NG')}</time>
-            </article>
-          ))}
+                <ExpandableReviewText text={review.review_text} reviewId={review.review_id} />
+                {review.book_title && <p className="public-review-book">Book: {review.book_title}</p>}
+                <time dateTime={review.created_at}>{new Date(review.created_at).toLocaleDateString('en-NG')}</time>
+              </article>
+            );
+          })}
         </div>
       )}
     </section>
