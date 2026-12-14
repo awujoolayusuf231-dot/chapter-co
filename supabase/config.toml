@@ -3,6 +3,9 @@ project_id = "kbzsucjbzahmzjuhusgy"
 [functions.initialize-payment]
 verify_jwt = false
 
+[functions.payment-confirmation]
+verify_jwt = false
+
 [functions.paystack-webhook]
 verify_jwt = false
 

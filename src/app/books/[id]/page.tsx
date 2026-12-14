@@ -7,6 +7,8 @@ import { BookOwnership } from '@/components/book-ownership';
 import { BookReadingTracker } from '@/components/book-reading-tracker';
 import { BookReviews } from '@/components/book-reviews';
 import { SavedBookButton } from '@/components/saved-book-button';
+import { AddToCartButton } from '@/components/add-to-cart-button';
+import { MetaPixelViewContent } from '@/components/meta-pixel-view-content';
 import {
   absoluteSiteUrl,
   bookSocialDescription,
@@ -58,6 +60,7 @@ export default async function BookPage({ params }: { params: Promise<{ id: strin
   const canonicalUrl = absoluteSiteUrl(`/books/${encodeURIComponent(book.id)}`);
 
   return <main className="product-page">
+    <MetaPixelViewContent bookId={book.id} title={book.title} priceKobo={book.price_kobo} />
     <BookReadingTracker bookId={book.id} />
     <div className="product-breadcrumb"><Link href="/">Home</Link> / <span>{book.category || 'Books'}</span> / {book.title}</div>
     <div className="product-layout">
@@ -73,6 +76,15 @@ export default async function BookPage({ params }: { params: Promise<{ id: strin
         <div className="product-description">{book.description}</div>
         <div className="product-actions">
           <BookOwnership bookId={book.id} />
+          <AddToCartButton
+            book={{
+              id: book.id,
+              title: book.title,
+              authorName: book.author_name,
+              priceKobo: book.price_kobo,
+              sellerId: book.seller_id,
+            }}
+          />
           <SavedBookButton bookId={book.id} title={book.title} />
         </div>
         <p className="small-note">Secure checkout with Paystack. You can purchase without creating an account.</p>

@@ -7,6 +7,8 @@ import { PwaServiceWorker } from '@/components/pwa-service-worker';
 import { OneSignalProvider } from '@/components/onesignal-provider';
 import { InAppNotificationsProvider } from '@/components/in-app-notifications';
 import { SavedBooksProvider } from '@/components/saved-books-provider';
+import { ShoppingCartProvider } from '@/components/shopping-cart-provider';
+import { MetaPixelTracker } from '@/components/meta-pixel-tracker';
 import { SITE_ORIGIN } from '@/lib/social-metadata';
 
 export const metadata: Metadata = {
@@ -56,14 +58,17 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en" data-scroll-behavior="smooth">
       <body>
         <OneSignalProvider>
-          <SavedBooksProvider>
-            <InAppNotificationsProvider>
-              <PwaServiceWorker />
-              <SiteHeader />
-              <main>{children}</main>
-              <Footer />
-            </InAppNotificationsProvider>
-          </SavedBooksProvider>
+          <ShoppingCartProvider>
+            <SavedBooksProvider>
+              <InAppNotificationsProvider>
+                <PwaServiceWorker />
+                <MetaPixelTracker />
+                <SiteHeader />
+                <main>{children}</main>
+                <Footer />
+              </InAppNotificationsProvider>
+            </SavedBooksProvider>
+          </ShoppingCartProvider>
         </OneSignalProvider>
       </body>
     </html>

@@ -335,6 +335,81 @@ Deno.serve(async (req) => {
       return reply('Seller subscription activated');
     }
 
+    const { data: cartOrder, error: cartOrderError } = await admin
+      .from('cart_orders')
+      .select('id,status,amount_kobo,buyer_email,currency')
+      .eq('paystack_reference', reference)
+      .maybeSingle();
+    if (cartOrderError) throw cartOrderError;
+    if (cartOrder) {
+      if (String(metadata.cart_order_id || '') !== cartOrder.id) {
+        return reply('Cart order reference mismatch', 400);
+      }
+      if (cartOrder.status === 'paid') return reply('Already processed');
+      if (
+        Number(verified.amount) !== Number(cartOrder.amount_kobo) ||
+        verified.currency !== cartOrder.currency ||
+        String(verified.customer?.email || '').toLowerCase() !== cartOrder.buyer_email.toLowerCase()
+      ) {
+        return reply('Payment details mismatch', 400);
+      }
+
+      const paidAt = new Date(String(verified.paid_at || verified.transaction_date || ''));
+      if (!Number.isFinite(paidAt.getTime()) || paidAt.getTime() > Date.now() + 5 * 60 * 1000) {
+        return reply('Payment date is invalid', 400);
+      }
+      const { data: paymentResult, error: paymentError } = await admin.rpc(
+        'chapter_co_mark_cart_order_paid',
+        {
+          p_cart_order_id: cartOrder.id,
+          p_reference: reference,
+          p_amount_kobo: Number(verified.amount),
+          p_transaction_id: String(verified.id),
+          p_payment_channel: verified.channel || null,
+          p_paid_at: paidAt.toISOString(),
+        },
+      );
+      if (paymentError) throw paymentError;
+      if (!paymentResult?.processed) return reply('Already processed');
+
+      const { data: items, error: itemsError } = await admin
+        .from('purchases')
+        .select('books(title)')
+        .eq('cart_order_id', cartOrder.id);
+      if (itemsError) throw itemsError;
+      const site = Deno.env.get('SITE_URL') || 'https://chapternco.vercel.app';
+      const resend = Deno.env.get('RESEND_API_KEY');
+      if (!resend) {
+        console.error('Purchase confirmation email skipped: RESEND_API_KEY is not configured.');
+      } else {
+        const titles = (items || [])
+          .map((item) => {
+            const book = Array.isArray(item.books) ? item.books[0] : item.books;
+            return String(book?.title || 'your book').replace(/[&<>"']/g, (char) => ({
+              '&': '&amp;',
+              '<': '&lt;',
+              '>': '&gt;',
+              '"': '&quot;',
+              "'": '&#39;',
+            })[char] || char);
+          })
+          .join(', ');
+        const html = `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#24352a"><h1>Thank you for your purchase.</h1><p>Your payment for <strong>${titles}</strong> was confirmed.</p><p>Create or sign in to your Chapter &amp; Co. account using <strong>${cartOrder.buyer_email}</strong>. After you verify this email address, your books will appear in your library.</p><p><a href="${site}/account?claim=1" style="background:#263c2d;color:white;padding:14px 20px;text-decoration:none;border-radius:6px">Claim your books</a></p><p>If you already have an account with this email, simply sign in.</p></div>`;
+        const emailResponse = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${resend}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            from: Deno.env.get('EMAIL_FROM') || 'Chapter & Co. <purchases@chapterandco.com>',
+            to: [cartOrder.buyer_email],
+            subject: 'Your Chapter & Co. purchase is confirmed',
+            html,
+          }),
+        });
+        if (!emailResponse.ok) console.error('Purchase confirmation email failed', await emailResponse.text());
+      }
+      return reply('Cart payment recorded');
+    }
+
     const { data: order, error: orderError } = await admin
       .from('purchases')
       .select('id,status,amount_kobo,buyer_email,book_id')

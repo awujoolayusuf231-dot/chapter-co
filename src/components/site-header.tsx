@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { User } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
 import { NotificationsBell } from '@/components/notifications-bell';
+import { useShoppingCart } from '@/components/shopping-cart-provider';
 
 type HeaderProfile = {
   display_name: string | null;
@@ -19,6 +20,7 @@ function getAvatarUrl(client: ReturnType<typeof createClient>, path: string | nu
 
 export function SiteHeader() {
   const client = useMemo(() => createClient(), []);
+  const { items } = useShoppingCart();
   const [menuOpen, setMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -162,6 +164,9 @@ export function SiteHeader() {
           <Link href="/#categories" onClick={closeMenu}>Categories</Link>
           <Link href="/sell" onClick={closeMenu}>Sell your books</Link>
           <a href="https://support.chapternco.online" onClick={closeMenu}>Contact Support</a>
+          <Link className="mobile-account-link" href="/cart" onClick={closeMenu}>
+            Cart{items.length ? ` (${items.length})` : ''}
+          </Link>
           <Link className="mobile-account-link" href="/account" onClick={closeMenu}>Your library / Sign in</Link>
           {user && (
             <>
@@ -171,6 +176,9 @@ export function SiteHeader() {
           )}
         </nav>
         <div className="header-actions">
+          <Link className="header-cart-link" href="/cart" aria-label={`Shopping cart, ${items.length} books`}>
+            Cart{items.length ? <span>{items.length}</span> : null}
+          </Link>
           <NotificationsBell />
           {user ? (
             <div className="header-account" ref={accountRef}>
